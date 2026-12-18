@@ -1,8 +1,8 @@
 # Substratal Hub for Linux
 
-The Substratal Hub for Linux (GNOME): a GTK 4 + libadwaita client of the [Substratal Apps Platform API](https://compositecode.github.io/substratalapps.com/), and the management app for it. Built to the client specs in [substratalapps-applications-specs](https://github.com/CompositeCode/substratalapps-applications-specs) (`linux/`).
+The Substratal Hub for Linux (GNOME): a GTK 4 + libadwaita client of the [Substratal Apps Platform API](https://docs.substratalapps.com/), and the management app for it. Built to the client specs in [substratalapps-applications-specs](https://github.com/CompositeCode/substratalapps-applications-specs) (`linux/`).
 
-**Help:** the Hub help center at https://compositecode.github.io/substratalapps-applications-specs/help/, the one documentation site for every Hub app. It's built from `help/` in the [specs repo](https://github.com/CompositeCode/substratalapps-applications-specs). The Linux pages are [Substratal on Linux](https://compositecode.github.io/substratalapps-applications-specs/help/guides/linux.html), [Keyboard shortcuts on Linux](https://compositecode.github.io/substratalapps-applications-specs/help/guides/linux-keyboard-shortcuts.html) and [substratalctl](https://compositecode.github.io/substratalapps-applications-specs/help/developers/substratalctl.html). The app's Help button and F1 open `help/screens/<id>.html` for the current screen.
+**Help:** the Hub help center at https://specs.substratalapps.com/help/, the one documentation site for every Hub app. It's built from `help/` in the specs repo (`CompositeCode/substratal-hub-interface-specs`, private; published at https://specs.substratalapps.com/). The Linux pages are [Substratal on Linux](https://specs.substratalapps.com/help/guides/linux.html), [Keyboard shortcuts on Linux](https://specs.substratalapps.com/help/guides/linux-keyboard-shortcuts.html) and [substratalctl](https://specs.substratalapps.com/help/developers/substratalctl.html). The app's Help button and F1 open `help/screens/<id>.html` for the current screen.
 
 > **API versioning.** The API version is the `Substratal-Version: 1` request header. URLs have no `/v1` (`https://api.substratalapps.com/users`), and `/v1/...` returns `404`. The version is set in one place, `crates/substratal-core/src/version.rs`, and sent on every request by the client middleware.
 
@@ -43,7 +43,7 @@ scripts/dev.sh scripts/screenshot.sh _screens / /admin/users /settings   # headl
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-python3 scripts/sync-specs.py --check        # spec-derived files match the specs package
+python3 scripts/sync-specs.py --check        # spec-derived files match https://specs.substratalapps.com/spec/
 ```
 
 ## Automation

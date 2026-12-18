@@ -4,7 +4,7 @@
 //!   cargo xtask gen-help --out <specs>/help --check   fail if they're out of date
 //!
 //! The Hub help center lives in the specs repo
-//! (CompositeCode/substratalapps-applications-specs, `help/`) and is the one
+//! (CompositeCode/substratal-hub-interface-specs, `help/`) and is the one
 //! documentation site for every Hub app. Most of it is generated there from
 //! the specs and the API. The pages that come from this app's code are
 //! generated here, so they always match what the Linux app does:

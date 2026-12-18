@@ -1,5 +1,6 @@
 # Keeps the spec-derived files (screen registry, themes, icons, status
-# semantics) current with the client specs package. Daily and on demand; opens a pull request when anything
+# semantics) current with the Hub specs, read from the published site
+# https://specs.substratalapps.com/spec/ (the specs repo itself is private). Daily and on demand; opens a pull request when anything
 # changed.
 name: Specs sync
 
@@ -23,25 +24,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: CompositeCode/substratalapps-applications-specs
-          path: _specs
-      - name: Sync spec-derived files
+      - name: Sync from the published specs
         id: sync
         run: |
-          python3 scripts/sync-specs.py --specs _specs
-          echo "commit=$(git -C _specs rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-          rm -rf _specs
+          python3 scripts/sync-specs.py
+          echo "revision=$(cut -d@ -f2 data/spec/SOURCE | cut -c1-7)" >> "$GITHUB_OUTPUT"
       - uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.SYNC_TOKEN || github.token }}
           branch: automation/specs-sync
           delete-branch: true
-          commit-message: "Sync client specs (${{ steps.sync.outputs.commit }})"
-          title: "Sync client specs (${{ steps.sync.outputs.commit }})"
+          commit-message: "Sync client specs (${{ steps.sync.outputs.revision }})"
+          title: "Sync client specs (${{ steps.sync.outputs.revision }})"
           labels: specs
           body: |
-            The client specs package changed upstream (`CompositeCode/substratalapps-applications-specs@${{ steps.sync.outputs.commit }}`). This regenerates `data/spec/` and the bundled themes and icons.
+            The published Hub specs changed (https://specs.substratalapps.com/spec/, built from `${{ steps.sync.outputs.revision }}`). This regenerates `data/spec/` and the bundled themes and icons.
 
             New or changed screens appear in the app as spec scaffolds automatically; check `cargo test` (route and navigation tests) and any hand-built screens they affect.

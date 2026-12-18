@@ -8,11 +8,10 @@ pub const PRODUCTION_API: &str = "https://api.substratalapps.com";
 pub const LOCAL_API: &str = "http://localhost:8080";
 /// Root of the Substratal Hub help center: the one documentation site for
 /// every Hub app, built from `help/` in the specs repo
-/// (CompositeCode/substratalapps-applications-specs).
-pub const HELP_BASE: &str =
-    "https://compositecode.github.io/substratalapps-applications-specs/help/";
+/// (CompositeCode/substratal-hub-interface-specs, private), published at specs.substratalapps.com.
+pub const HELP_BASE: &str = "https://specs.substratalapps.com/help/";
 /// The Platform API's own specification and reference.
-pub const API_DOCS: &str = "https://compositecode.github.io/substratalapps.com/";
+pub const API_DOCS: &str = "https://docs.substratalapps.com/";
 /// The web dashboard, where emailed links and Stripe returns land.
 pub const DASHBOARD: &str = "https://dashboard.substratalapps.com";
 
@@ -118,7 +117,7 @@ mod tests {
     fn help_urls_are_lowercase() {
         assert_eq!(
             help_url("USR-01"),
-            "https://compositecode.github.io/substratalapps-applications-specs/help/screens/usr-01.html"
+            "https://specs.substratalapps.com/help/screens/usr-01.html"
         );
     }
 }

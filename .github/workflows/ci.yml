@@ -40,21 +40,11 @@ jobs:
           appstreamcli validate --no-net data/com.substratalapps.Hub.metainfo.xml
 
   specs:
-    name: Spec-derived files match the specs package
+    name: Spec-derived files match the published specs
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/checkout@v7
-        with:
-          repository: CompositeCode/substratalapps-applications-specs
-          path: _specs
+      # The specs repo is private; the published site is public and is what
+      # scripts/sync-specs.py reads by default.
       - name: Check (warns only; the Specs sync workflow opens the update PR)
-        run: python3 scripts/sync-specs.py --specs _specs --check || echo "::warning::Specs package has changed since the last sync; see the Specs sync workflow."
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Linux help pages generate (warns when the help center needs an update)
-        run: |
-          if [ -d _specs/help/guides ]; then
-            cargo xtask gen-help --out _specs/help --check || echo "::warning::The Linux pages in the help center differ from this code; the Docs dispatch workflow updates them after merge."
-          fi
-
+        run: python3 scripts/sync-specs.py --check || echo "::warning::The published specs changed since the last sync; see the Specs sync workflow."

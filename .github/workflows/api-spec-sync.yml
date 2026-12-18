@@ -25,7 +25,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SPEC_URL: https://raw.githubusercontent.com/CompositeCode/substratalapps.com/main/docs/openapi.yaml
+  # Published with the API docs. The API repo is private, so its raw GitHub
+  # URL returns 404 without a token; this copy is public.
+  SPEC_URL: https://docs.substratalapps.com/openapi.yaml
   OASDIFF_VERSION: 1.34.1
 
 jobs:

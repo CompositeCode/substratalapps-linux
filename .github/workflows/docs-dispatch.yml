@@ -1,7 +1,7 @@
 # Keeps the Linux app's pages in the Hub help center current.
 #
 # The help center lives in the specs repo
-# (CompositeCode/substratalapps-applications-specs, help/) and is the one
+# (CompositeCode/substratal-hub-interface-specs, help/; private, published at specs.substratalapps.com) and is the one
 # documentation site for every Hub app. On every push to main that changes
 # the app, this:
 #   1. regenerates the pages that come from this app's code
@@ -11,7 +11,7 @@
 #
 # Needs the secret SPECS_DOCS_TOKEN: a fine-grained token with Contents and
 # Pull requests read/write on the specs repo (see help/README.md there).
-# Without it, the run regenerates and reports, and skips steps 2 and 3.
+# The specs repo is private, so without it the run skips everything and warns.
 name: Docs dispatch
 
 on:
@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SPECS_REPO: CompositeCode/substratalapps-applications-specs
+  SPECS_REPO: CompositeCode/substratal-hub-interface-specs
   HAS_TOKEN: ${{ secrets.SPECS_DOCS_TOKEN != '' }}
 
 jobs:
@@ -37,18 +37,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check out the help center
+        if: env.HAS_TOKEN == 'true'
         uses: actions/checkout@v7
         with:
           repository: ${{ env.SPECS_REPO }}
           path: _specs
-          token: ${{ secrets.SPECS_DOCS_TOKEN || github.token }}
+          # The specs repo is private: GITHUB_TOKEN can't read it.
+          token: ${{ secrets.SPECS_DOCS_TOKEN }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Regenerate the Linux help pages
         id: gen
+        if: env.HAS_TOKEN == 'true'
         run: |
           if [ ! -d _specs/help/guides ]; then
-            echo "::notice::The specs repo's default branch has no help/ yet; nothing to update."
+            echo "::warning::$SPECS_REPO has no help/guides on its default branch; nothing to update."
             echo "ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi

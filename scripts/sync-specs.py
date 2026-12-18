@@ -1,26 +1,31 @@
 #!/usr/bin/env python3
 """Sync the Linux app's copy of the client specs.
 
-Reads the specs package (CompositeCode/substratalapps-applications-specs) and
-writes everything this repo derives from it:
+Reads the Hub interface specs and writes everything this repo derives from
+them:
 
   data/spec/screens.json        every screen: id, title, route, archetype, phase,
                                 who, purpose, Linux container, loads, elements,
                                 actions, states, notes, platforms
   data/spec/status-semantics.json
   data/spec/themes.json         theme ids, names and swatches (SET-01)
-  data/spec/SOURCE              the specs commit these files came from
+  data/spec/SOURCE              where and at which revision these came from
   crates/substratal-hub/resources/theme/{light,dark}/*.css
   data/icons/                   the app icon set from linux/brand-assets
   crates/substratal-hub/resources/brand/*.svg
 
-The specs repo is the source of truth (PRODUCT-SPEC: "If this package and the
-API spec disagree, the spec wins"), so these files are never edited by hand.
-Run it after the specs change; CI runs it with --check.
+The specs are the source of truth ("if this package and the API spec
+disagree, the spec wins"), so these files are never edited by hand.
 
-  scripts/sync-specs.py [--specs PATH] [--check]
+Sources, in order of preference:
+  --source URL   the published specs site (default
+                 https://specs.substratalapps.com/spec/). Public; works in CI,
+                 where the private specs repo can't be checked out.
+  --specs DIR    a local copy: a folder holding 00-shared/ and linux/, or a
+                 checkout of the specs repo (its specs/ folder, formerly
+                 substratal-application-specs/).
 
-PATH defaults to $SPECS_DIR or ../substratalapps-applications-specs.
+  scripts/sync-specs.py [--source URL | --specs DIR] [--check]
 """
 
 import argparse
@@ -32,6 +37,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -137,15 +143,91 @@ def parse_screens(path, platform_control_column):
     return out
 
 
-def specs_commit(specs):
+DEFAULT_SOURCE = "https://specs.substratalapps.com/spec/"
+ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512]
+BRAND_SVGS = ["lockup-horizontal.svg", "lockup-horizontal-on-dark.svg", "mark.svg", "mark-on-dark.svg"]
+APP_ID = "com.substratalapps.Hub"
+
+
+def _tls():
+    # python.org builds on macOS ship without a CA bundle; fall back to
+    # certifi or the system bundle so local runs work like CI.
+    import ssl
     try:
-        return subprocess.check_output(["git", "-C", str(specs), "rev-parse", "HEAD"], text=True).strip()
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        pass
+    for bundle in ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt"):
+        if Path(bundle).exists():
+            return ssl.create_default_context(cafile=bundle)
+    return ssl.create_default_context()
+
+
+TLS = _tls()
+
+
+def fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "substratalapps-linux sync-specs"})
+    with urllib.request.urlopen(req, timeout=30, context=TLS) as r:
+        return r.read()
+
+
+def site_revision(source):
+    """The specs commit the published site was built from ("Built … from <code>sha</code>")."""
+    try:
+        html = fetch(source.split("/spec/")[0] + "/help/index.html").decode("utf-8", "replace")
+        m = re.search(r"Built (\d{4}-\d{2}-\d{2}) from <code>([0-9a-f]{7,40})</code>", html)
+        if m:
+            return m.group(2)
+    except Exception:
+        pass
+    return "unknown"
+
+
+def mirror_site(source, into):
+    """Downloads the files this repo derives from into `into`, laid out like the specs package."""
+    source = source.rstrip("/") + "/"
+    files = ["linux/SCREENS.md", "00-shared/SCREEN-SPECS.md", "00-shared/status-semantics.json", "00-shared/themes/themes.json"]
+
+    def get(rel):
+        dest = into / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            dest.write_bytes(fetch(source + rel))
+        except Exception as e:
+            sys.exit(f"sync-specs: couldn't fetch {source + rel}: {e}")
+
+    for rel in files:
+        get(rel)
+    themes = json.loads((into / "00-shared/themes/themes.json").read_text(encoding="utf-8"))
+    for t in themes["themes"]:
+        get(f"linux/theme/{t['mode']}/{t['id']}.css")
+    for svg in BRAND_SVGS:
+        get(f"linux/brand-assets/svg/{svg}")
+    icons = "linux/brand-assets/icons/hicolor"
+    for n in ICON_SIZES:
+        get(f"{icons}/{n}x{n}/apps/{APP_ID}.png")
+    get(f"{icons}/scalable/apps/{APP_ID}.svg")
+    get(f"{icons}/symbolic/apps/{APP_ID}-symbolic.svg")
+
+
+def local_package(specs):
+    """The folder holding 00-shared/ and linux/ in a local copy of the specs."""
+    for cand in (specs, specs / "specs", specs / "substratal-application-specs"):
+        if (cand / "00-shared").is_dir() and (cand / "linux").is_dir():
+            return cand
+    sys.exit(f"sync-specs: no specs package (00-shared/ and linux/) under {specs}")
+
+
+def git_revision(path):
+    try:
+        return subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL).strip()
     except Exception:
         return "unknown"
 
 
-def build(specs, dest):
-    pkg = specs / "substratal-application-specs"
+def build(pkg, dest, origin, revision):
     linux = pkg / "linux"
     shared = pkg / "00-shared"
 
@@ -157,28 +239,26 @@ def build(specs, dest):
     screens = native + shared_only
 
     (dest / "data/spec").mkdir(parents=True, exist_ok=True)
-    doc = {
-        "source": "CompositeCode/substratalapps-applications-specs",
-        "commit": specs_commit(specs),
-        "screens": screens,
-    }
+    doc = {"source": origin, "commit": revision, "screens": screens}
     (dest / "data/spec/screens.json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     shutil.copy(shared / "status-semantics.json", dest / "data/spec/status-semantics.json")
     themes = json.loads((shared / "themes/themes.json").read_text(encoding="utf-8"))
     slim = [{k: t[k] for k in ("id", "name", "mode", "default", "description")} | {"swatch": t["tokens"].get("accent")} for t in themes["themes"]]
     (dest / "data/spec/themes.json").write_text(json.dumps({"defaults": themes["defaults"], "themes": slim}, indent=1) + "\n", encoding="utf-8")
-    (dest / "data/spec/SOURCE").write_text(f"{doc['source']}@{doc['commit']}\n")
+    (dest / "data/spec/SOURCE").write_text(f"{origin}@{revision}\n")
 
     theme_dest = dest / "crates/substratal-hub/resources/theme"
     for mode in ("light", "dark"):
+        if (theme_dest / mode).exists():
+            shutil.rmtree(theme_dest / mode)
         (theme_dest / mode).mkdir(parents=True, exist_ok=True)
         for css in sorted((linux / "theme" / mode).glob("*.css")):
             shutil.copy(css, theme_dest / mode / css.name)
 
     brand_dest = dest / "crates/substratal-hub/resources/brand"
     brand_dest.mkdir(parents=True, exist_ok=True)
-    for svg in sorted((linux / "brand-assets/svg").glob("*.svg")):
-        shutil.copy(svg, brand_dest / svg.name)
+    for svg in BRAND_SVGS:
+        shutil.copy(linux / "brand-assets/svg" / svg, brand_dest / svg)
 
     icons_dest = dest / "data/icons"
     if icons_dest.exists():
@@ -187,11 +267,19 @@ def build(specs, dest):
     return len(native), len(shared_only)
 
 
-def tree_equal(a, b):
-    cmp = filecmp.dircmp(a, b)
-    if cmp.left_only or cmp.right_only or cmp.diff_files or cmp.funny_files:
+def same_content(a, b):
+    """True when two trees match, ignoring which specs revision they came from."""
+    a, b = Path(a), Path(b)
+    cmp = filecmp.dircmp(a, b, ignore=["SOURCE"])
+    if cmp.left_only or cmp.right_only or cmp.funny_files:
         return False
-    return all(tree_equal(Path(a) / d, Path(b) / d) for d in cmp.common_dirs)
+    for f in cmp.diff_files:
+        if f != "screens.json":
+            return False
+        strip = lambda p: {k: v for k, v in json.loads(p.read_text(encoding="utf-8")).items() if k not in ("commit", "source")}
+        if strip(a / f) != strip(b / f):
+            return False
+    return all(same_content(a / d, b / d) for d in cmp.common_dirs)
 
 
 OUTPUTS = ["data/spec", "data/icons", "crates/substratal-hub/resources/theme", "crates/substratal-hub/resources/brand"]
@@ -199,24 +287,40 @@ OUTPUTS = ["data/spec", "data/icons", "crates/substratal-hub/resources/theme", "
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--specs", default=os.environ.get("SPECS_DIR", str(ROOT.parent / "substratalapps-applications-specs")))
+    src = ap.add_mutually_exclusive_group()
+    src.add_argument("--source", help=f"published specs site (default {DEFAULT_SOURCE})")
+    src.add_argument("--specs", help="local copy of the specs (default $SPECS_DIR if set)")
     ap.add_argument("--check", action="store_true", help="fail if the committed files differ from the specs")
     args = ap.parse_args()
-    specs = Path(args.specs).resolve()
-    if not (specs / "substratal-application-specs").is_dir():
-        sys.exit(f"sync-specs: no specs package at {specs}")
+    local = args.specs or (None if args.source else os.environ.get("SPECS_DIR"))
 
-    if args.check:
-        with tempfile.TemporaryDirectory() as tmp:
-            build(specs, Path(tmp))
-            stale = [o for o in OUTPUTS if not (ROOT / o).exists() or not tree_equal(ROOT / o, Path(tmp) / o)]
-        if stale:
-            sys.exit("sync-specs: out of date with the specs: " + ", ".join(stale) + "\nRun scripts/sync-specs.py and commit.")
-        print("sync-specs: up to date")
-        return
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        if local:
+            pkg = local_package(Path(local).resolve())
+            origin, revision = str(pkg), git_revision(pkg)
+        else:
+            source = args.source or DEFAULT_SOURCE
+            pkg = tmp / "pkg"
+            mirror_site(source, pkg)
+            origin, revision = source, site_revision(source)
 
-    native, web = build(specs, ROOT)
-    print(f"sync-specs: {native} native screens + {web} web-only screens from {specs_commit(specs)[:7]}")
+        out = tmp / "out"
+        native, web = build(pkg, out, origin, revision)
+        stale = [o for o in OUTPUTS if not (ROOT / o).exists() or not same_content(ROOT / o, out / o)]
+        if args.check:
+            if stale:
+                sys.exit("sync-specs: out of date with the specs: " + ", ".join(stale) + "\nRun scripts/sync-specs.py and commit.")
+            print(f"sync-specs: up to date with {origin} ({revision[:7]})")
+            return
+        if not stale:
+            print(f"sync-specs: already up to date with {origin} ({revision[:7]})")
+            return
+        for o in OUTPUTS:
+            if (ROOT / o).exists():
+                shutil.rmtree(ROOT / o)
+            shutil.copytree(out / o, ROOT / o)
+        print(f"sync-specs: {native} native screens + {web} web-only screens from {origin} ({revision[:7]}); updated {', '.join(stale)}")
 
 
 if __name__ == "__main__":
