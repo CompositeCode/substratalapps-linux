@@ -29,6 +29,8 @@ pub struct Shell {
     update_banner: adw::Banner,
     offline_banner: adw::Banner,
     route: RefCell<String>,
+    /// The unread count shown on the Inbox sidebar row.
+    inbox_badge: gtk::Label,
     history: RefCell<Vec<String>>,
 }
 
@@ -162,12 +164,14 @@ impl Shell {
             update_banner,
             offline_banner,
             route: RefCell::new(String::new()),
+            inbox_badge: gtk::Label::builder().visible(false).build(),
             history: RefCell::new(Vec::new()),
         });
         shell.build_sidebar();
         shell.install_actions();
         shell.watch_version();
         shell.watch_network();
+        crate::inbox_poller::start(&shell);
         shell.window.connect_close_request(|w| {
             let (width, height) = (w.default_width(), w.default_height());
             prefs::update(|p| {
@@ -201,6 +205,10 @@ impl Shell {
                     .hexpand(true)
                     .build();
                 row_box.append(&label);
+                if item.screen_id == "NTF-01" {
+                    self.inbox_badge.add_css_class("inbox-badge");
+                    row_box.append(&self.inbox_badge);
+                }
                 let row = gtk::ListBoxRow::builder()
                     .child(&row_box)
                     .name(item.screen_id)
@@ -246,6 +254,18 @@ impl Shell {
                 shell.split.set_show_content(true);
             }
         });
+    }
+
+    /// Updates the Inbox badge (hidden at zero).
+    pub fn set_unread(&self, n: u64) {
+        self.inbox_badge.set_label(&if n > 99 {
+            "99+".to_string()
+        } else {
+            n.to_string()
+        });
+        self.inbox_badge.set_visible(n > 0);
+        self.inbox_badge
+            .update_property(&[gtk::accessible::Property::Label(&format!("{n} unread"))]);
     }
 
     pub fn current_route(&self) -> String {
@@ -366,7 +386,27 @@ impl Shell {
             }),
         );
         add("sign-out", Box::new(|s| s.sign_out()));
-        for name in ["new", "undo", "delete", "mark-all-read"] {
+        add(
+            "mark-all-read",
+            Box::new(|s| {
+                let api = s.ctx.api.clone();
+                let now = substratal_core::time::now();
+                let s2 = s.clone();
+                runtime::spawn(
+                    async move { api.mark_all_read(&now).await },
+                    move |r| match r {
+                        Ok(()) => {
+                            s2.set_unread(0);
+                            if s2.current_route() == "/inbox" {
+                                s2.navigate("/inbox");
+                            }
+                        }
+                        Err(e) => s2.toast(&e.to_string()),
+                    },
+                );
+            }),
+        );
+        for name in ["new", "undo", "delete"] {
             add(
                 name,
                 Box::new(|s| s.toast("Nothing to do on this screen yet")),

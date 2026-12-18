@@ -407,3 +407,25 @@ async fn launch_mints_an_app_token_and_appends_it_to_the_launch_url() {
     assert_eq!(url, "https://notes.example.com/start#app_token=jwt.app");
     assert_eq!(seen.lock().unwrap()[1].method, "POST");
 }
+
+#[tokio::test]
+async fn unread_count_and_mark_all_read() {
+    let (base, seen) = stub(Arc::new(|r| match r.path.as_str() {
+        "/auth/login" => (200, vec![], SESSION.into()),
+        "/users/me/notifications/unread-count" => (
+            200,
+            vec![],
+            r#"{"unread_count":7,"applications":[{"application_id":null,"unread_count":2}]}"#
+                .into(),
+        ),
+        "/users/me/notifications/mark-read" => (200, vec![], r#"{"updated":7}"#.into()),
+        _ => (500, vec![], "{}".into()),
+    }))
+    .await;
+    let api = client(base);
+    api.login("a@b.c", "pw").await.unwrap();
+    assert_eq!(api.unread_count().await.unwrap(), 7);
+    api.mark_all_read("2026-12-17T12:00:00Z").await.unwrap();
+    let log = seen.lock().unwrap();
+    assert_eq!(log.last().unwrap().method, "POST");
+}

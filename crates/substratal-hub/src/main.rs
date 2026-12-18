@@ -7,6 +7,7 @@
 
 mod context;
 mod dialogs;
+mod inbox_poller;
 mod pages;
 mod prefs;
 mod runtime;
@@ -57,6 +58,19 @@ fn main() -> glib::ExitCode {
             move |_, _| app.quit()
         ));
         app.add_action(&quit);
+        // Desktop notifications route here when clicked (inbox_poller.rs).
+        let open = gio::SimpleAction::new("open-route", Some(glib::VariantTy::STRING));
+        open.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            move |_, param| {
+                if let Some(route) = param.and_then(|p| p.get::<String>()) {
+                    open_route(route);
+                    activate(&app);
+                }
+            }
+        ));
+        app.add_action(&open);
     });
 
     app.connect_activate(activate);

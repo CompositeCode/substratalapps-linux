@@ -40,3 +40,13 @@
 .app-tile {
   padding: 18px;
 }
+
+.inbox-badge {
+  min-width: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: bold;
+  background: @accent_bg_color;
+  color: @accent_fg_color;
+}

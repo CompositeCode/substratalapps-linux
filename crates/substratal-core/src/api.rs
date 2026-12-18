@@ -559,6 +559,26 @@ impl ApiClient {
         Ok(format!("{launch}#app_token={jwt}"))
     }
 
+    /// `GET /users/me/notifications/unread-count`: the badge (CLIENT-ARCHITECTURE §6.5).
+    pub async fn unread_count(&self) -> Result<u64> {
+        let v: Value = self
+            .execute(Request::get("users/me/notifications/unread-count"))
+            .await?
+            .data;
+        Ok(v.get("unread_count").and_then(Value::as_u64).unwrap_or(0))
+    }
+
+    /// `POST /users/me/notifications/mark-read` for everything created up to
+    /// `before` (so items arriving meanwhile stay unread).
+    pub async fn mark_all_read(&self, before: &str) -> Result<()> {
+        self.execute_raw(
+            Request::post("users/me/notifications/mark-read")
+                .json(&serde_json::json!({ "before": before })),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// `GET /users/{id}` (USR-03).
     pub async fn user(&self, id: &str) -> Result<Response<User>> {
         self.execute(Request::get(format!("users/{id}"))).await
