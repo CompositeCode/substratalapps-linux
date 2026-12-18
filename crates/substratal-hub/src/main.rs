@@ -12,6 +12,7 @@ mod prefs;
 mod runtime;
 mod shell;
 mod sign_in;
+mod step_up;
 mod theme;
 mod widgets;
 

@@ -2,6 +2,7 @@
 //! renders from the spec through [`scaffold`].
 
 mod account;
+mod key_create;
 mod lists;
 mod live_table;
 mod scaffold;
@@ -37,6 +38,14 @@ pub fn build(
         "ROL-01" => lists::roles(shell, screen),
         "AUD-01" => lists::audit(shell, screen),
         "KEY-01" => lists::api_keys(shell, screen),
+        // KEY-02 is a dialog over the key list.
+        "KEY-02" => {
+            let list = lists::api_keys(shell, substratal_core::screens::get("KEY-01").unwrap());
+            if !shell.ctx.is_preview() {
+                key_create::present(shell);
+            }
+            list
+        }
         "APL-01" => lists::applications(shell, screen),
         _ => scaffold::page(shell, screen),
     }
