@@ -383,3 +383,27 @@ async fn list_page_asks_for_totals_and_drops_empty_filters() {
     let path = seen.lock().unwrap()[1].path.clone();
     assert_eq!(path, "/roles?limit=50&include=total&scope=platform");
 }
+
+#[tokio::test]
+async fn launch_mints_an_app_token_and_appends_it_to_the_launch_url() {
+    let (base, seen) = stub(Arc::new(|r| match r.path.as_str() {
+        "/auth/login" => (200, vec![], SESSION.into()),
+        "/auth/app-tokens" => (
+            200,
+            vec![],
+            r#"{"token_type":"Bearer","app_token":"jwt.app","expires_in":300,"application_id":"app_notes"}"#.into(),
+        ),
+        "/applications/app_notes" => (
+            200,
+            vec![],
+            r#"{"id":"app_notes","launch_url":"https://notes.example.com/start"}"#.into(),
+        ),
+        _ => (500, vec![], "{}".into()),
+    }))
+    .await;
+    let api = client(base);
+    api.login("a@b.c", "pw").await.unwrap();
+    let url = api.launch_url("app_notes").await.unwrap();
+    assert_eq!(url, "https://notes.example.com/start#app_token=jwt.app");
+    assert_eq!(seen.lock().unwrap()[1].method, "POST");
+}

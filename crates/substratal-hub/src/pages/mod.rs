@@ -2,6 +2,7 @@
 //! renders from the spec through [`scaffold`].
 
 mod account;
+mod home;
 mod key_create;
 mod lists;
 mod live_table;
@@ -33,6 +34,7 @@ pub fn build(
             None => scaffold::page(shell, screen),
         },
         "USR-01" => users::page(shell, screen),
+        "APP-01" => home::page(shell, screen),
         "SET-01" => settings::page(shell, screen),
         "ACC-01" => account::page(shell, screen),
         "ROL-01" => lists::roles(shell, screen),

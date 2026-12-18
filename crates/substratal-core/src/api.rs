@@ -531,6 +531,34 @@ impl ApiClient {
         Ok((me, caps))
     }
 
+    /// APP-03 embedded launch: `POST /auth/app-tokens` for a 5-minute app
+    /// token, then the app's `launch_url` from `GET /applications/{id}`.
+    /// Returns the URL to open: `launch_url#app_token=…` (the default app
+    /// contract until the API standardizes one; specs OPEN-QUESTIONS #9).
+    /// The token is never cached.
+    pub async fn launch_url(&self, application_id: &str) -> Result<String> {
+        let token: Value = self
+            .execute(
+                Request::post("auth/app-tokens")
+                    .json(&serde_json::json!({ "application_id": application_id })),
+            )
+            .await?
+            .data;
+        let app: Value = self
+            .execute(Request::get(format!("applications/{application_id}")))
+            .await?
+            .data;
+        let launch = app
+            .get("launch_url")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Decode(format!("{application_id} has no launch_url")))?;
+        let jwt = token
+            .get("app_token")
+            .and_then(Value::as_str)
+            .ok_or_else(|| Error::Decode("no app_token in response".into()))?;
+        Ok(format!("{launch}#app_token={jwt}"))
+    }
+
     /// `GET /users/{id}` (USR-03).
     pub async fn user(&self, id: &str) -> Result<Response<User>> {
         self.execute(Request::get(format!("users/{id}"))).await

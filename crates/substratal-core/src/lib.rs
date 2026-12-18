@@ -6,6 +6,7 @@
 //! go through [`api::ApiClient`], which owns versioning, auth, idempotency,
 //! concurrency and error decoding.
 
+pub mod access;
 pub mod api;
 pub mod capabilities;
 pub mod config;
@@ -16,6 +17,7 @@ pub mod screens;
 pub mod secrets;
 pub mod session;
 pub mod shortcuts;
+pub mod time;
 pub mod version;
 
 pub use api::ApiClient;
