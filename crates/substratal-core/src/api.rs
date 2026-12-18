@@ -531,6 +531,11 @@ impl ApiClient {
         Ok((me, caps))
     }
 
+    /// `GET /users/{id}` (USR-03).
+    pub async fn user(&self, id: &str) -> Result<Response<User>> {
+        self.execute(Request::get(format!("users/{id}"))).await
+    }
+
     /// `GET /users` (USR-01).
     /// One page of any list endpoint as raw JSON rows, for screens that show
     /// a resource's fields without a typed model (`include=total` asks for the

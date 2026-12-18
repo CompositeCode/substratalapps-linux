@@ -222,6 +222,20 @@ mod tests {
     }
 
     #[test]
+    fn user_detail_tabs_route_with_the_user_id() {
+        for (path, id) in [
+            ("/admin/users/usr_9/sessions", "USR-04"),
+            ("/admin/users/usr_9/roles", "ROL-04"),
+            ("/admin/users/usr_9/access", "ACX-01"),
+            ("/admin/users/usr_9/notifications", "NTF-05"),
+        ] {
+            let m = match_route(path, false).unwrap();
+            assert_eq!(m.screen_id, id, "{path}");
+            assert_eq!(m.params, vec![("userId".to_string(), "usr_9".to_string())]);
+        }
+    }
+
+    #[test]
     fn web_only_routes_need_opt_in() {
         assert!(match_route("/ops/logs", false).is_none());
         assert_eq!(match_route("/ops/logs", true).unwrap().screen_id, "OPS-03");

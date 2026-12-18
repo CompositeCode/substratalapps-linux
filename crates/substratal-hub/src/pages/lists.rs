@@ -18,7 +18,7 @@ pub fn roles(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
         shell,
         screen,
         TableSpec {
-            path: "roles",
+            path: "roles".into(),
             query: vec![],
             search_param: None,
             search_placeholder: "",
@@ -29,7 +29,8 @@ pub fn roles(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
                 col("People", "/assignment_count", Kind::Text),
                 col("ID", "/id", Kind::Mono),
             ],
-            row_route: Some("/admin/roles/{id}"),
+            row_route: Some("/admin/roles/{key}"),
+            row_key: "id",
             primary: caps
                 .can_manage_roles()
                 .then_some(("New role", "/admin/roles/new")),
@@ -44,7 +45,7 @@ pub fn audit(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
         shell,
         screen,
         TableSpec {
-            path: "audit-events",
+            path: "audit-events".into(),
             query: vec![],
             search_param: Some("action"),
             search_placeholder: "Filter by action, such as user.suspended",
@@ -55,7 +56,8 @@ pub fn audit(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
                 col("Target", "/target/type + /target/id", Kind::Text),
                 col("Request", "/request_id", Kind::Mono),
             ],
-            row_route: Some("/admin/audit/{id}"),
+            row_route: Some("/admin/audit/{key}"),
+            row_key: "id",
             primary: None,
             empty: "No audit events match",
         },
@@ -69,7 +71,7 @@ pub fn api_keys(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
         shell,
         screen,
         TableSpec {
-            path: "api-keys",
+            path: "api-keys".into(),
             query: vec![],
             search_param: Some("q"),
             search_placeholder: "Search keys by name or key_ ID",
@@ -82,7 +84,8 @@ pub fn api_keys(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
                 col("Last used", "/last_used_at", Kind::Time),
                 col("Expires", "/expires_at", Kind::Time),
             ],
-            row_route: Some("/dev/keys/{id}"),
+            row_route: Some("/dev/keys/{key}"),
+            row_key: "id",
             primary: (caps.owns_app() || caps.has(perm::API_KEYS_MANAGE))
                 .then_some(("New key", "/dev/keys/new")),
             empty: "No API keys yet",
@@ -98,7 +101,7 @@ pub fn applications(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
         shell,
         screen,
         TableSpec {
-            path: "applications",
+            path: "applications".into(),
             query: if staff {
                 vec![]
             } else {
@@ -114,7 +117,8 @@ pub fn applications(shell: &Rc<Shell>, screen: &'static Screen) -> gtk::Widget {
                 col("People", "/holder_count", Kind::Text),
                 col("ID", "/id", Kind::Mono),
             ],
-            row_route: Some("/dev/apps/{id}"),
+            row_route: Some("/dev/apps/{key}"),
+            row_key: "id",
             primary: Some(("Register app", "/dev/apps/new")),
             empty: "No applications yet",
         },

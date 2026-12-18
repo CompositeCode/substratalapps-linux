@@ -6,6 +6,7 @@ mod lists;
 mod live_table;
 mod scaffold;
 mod settings;
+mod user_detail;
 mod users;
 
 use std::rc::Rc;
@@ -19,8 +20,17 @@ pub fn build(
     screen: &'static Screen,
     params: &[(String, String)],
 ) -> gtk::Widget {
-    let _ = params;
+    let param = |name: &str| {
+        params
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    };
     match screen.id.as_str() {
+        "USR-03" | "USR-04" | "ROL-04" | "ACX-01" | "NTF-05" => match param("userId") {
+            Some(id) => user_detail::page_for(shell, screen, id),
+            None => scaffold::page(shell, screen),
+        },
         "USR-01" => users::page(shell, screen),
         "SET-01" => settings::page(shell, screen),
         "ACC-01" => account::page(shell, screen),

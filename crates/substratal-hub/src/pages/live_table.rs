@@ -60,16 +60,18 @@ pub const fn wide(title: &'static str, path: &'static str, kind: Kind) -> Column
 }
 
 pub struct TableSpec {
-    /// Endpoint path, e.g. `roles`.
-    pub path: &'static str,
+    /// Endpoint path, e.g. `roles` or `users/usr_1/sessions`.
+    pub path: String,
     /// Fixed query parameters.
     pub query: Vec<(String, String)>,
     /// Query parameter the search box fills, if the endpoint has one.
     pub search_param: Option<&'static str>,
     pub search_placeholder: &'static str,
     pub columns: Vec<Column>,
-    /// Detail route for a row: `{id}` is replaced by the row's `id`.
+    /// Detail route for a row: `{key}` is replaced by the row's `row_key`
+    /// field (usually `id`).
     pub row_route: Option<&'static str>,
+    pub row_key: &'static str,
     /// Primary action: (label, route), already filtered by Capabilities.
     pub primary: Option<(&'static str, &'static str)>,
     pub empty: &'static str,
@@ -156,7 +158,7 @@ pub fn page(shell: &Rc<Shell>, screen: &'static Screen, spec: TableSpec) -> gtk:
             };
             status.set_label("Loading…");
             let api = api.clone();
-            let path = spec.path;
+            let path = spec.path.clone();
             let (store, more, status, cursor, empty, view) = (
                 store.clone(),
                 more.clone(),
@@ -166,7 +168,7 @@ pub fn page(shell: &Rc<Shell>, screen: &'static Screen, spec: TableSpec) -> gtk:
                 view.clone(),
             );
             runtime::spawn(
-                async move { api.list_page(path, &query, c.as_deref(), PAGE_SIZE).await },
+                async move { api.list_page(&path, &query, c.as_deref(), PAGE_SIZE).await },
                 move |r| match r {
                     Ok(page) => {
                         if !append {
@@ -199,6 +201,7 @@ pub fn page(shell: &Rc<Shell>, screen: &'static Screen, spec: TableSpec) -> gtk:
     more.connect_clicked(move |_| l(true));
     if let Some(route) = spec.row_route {
         let s = shell.clone();
+        let key = spec.row_key;
         view.connect_activate(move |v, pos| {
             let Some(obj) = v
                 .model()
@@ -209,11 +212,11 @@ pub fn page(shell: &Rc<Shell>, screen: &'static Screen, spec: TableSpec) -> gtk:
             };
             let id = obj
                 .borrow::<Value>()
-                .get("id")
+                .get(key)
                 .and_then(Value::as_str)
                 .map(str::to_string);
             if let Some(id) = id {
-                s.navigate(&route.replace("{id}", &id));
+                s.navigate(&route.replace("{key}", &id));
             }
         });
     }
