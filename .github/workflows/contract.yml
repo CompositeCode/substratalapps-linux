@@ -1,0 +1,80 @@
+# Contract tests: the app's real API client against a real Platform API.
+#
+# Starts the API repo's devserver on a fresh database (Postgres, LocalStack
+# and Mailpit in Docker Compose; README → Local development there), seeds a
+# superadmin, and runs crates/substratal-core/tests/contract.rs against it:
+# version header, error envelope, sign-in, Capabilities, and every list
+# the screens load.
+#
+# The API repo is private, so this needs the secret API_REPO_TOKEN (a
+# fine-grained token with Contents: read on CompositeCode/substratalapps.com).
+# Without it the job is skipped with a warning.
+name: Contract
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "37 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HAS_TOKEN: ${{ secrets.API_REPO_TOKEN != '' }}
+  ADMIN_EMAIL: contract@example.com
+  ADMIN_PASSWORD: contract-test-password-1
+
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: No token
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::warning::API_REPO_TOKEN isn't set, so contract tests against the devserver were skipped."
+      - uses: actions/checkout@v7
+        if: env.HAS_TOKEN == 'true'
+      - name: Check out the API
+        if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: CompositeCode/substratalapps.com
+          token: ${{ secrets.API_REPO_TOKEN }}
+          path: _api
+      - uses: actions/setup-go@v6
+        if: env.HAS_TOKEN == 'true'
+        with:
+          go-version-file: _api/go.mod
+          cache-dependency-path: _api/go.sum
+      - name: Start the devserver on a fresh database
+        if: env.HAS_TOKEN == 'true'
+        working-directory: _api
+        run: |
+          cp .env.example .env
+          make up migrate seed
+          make run > ../devserver.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS http://localhost:8080/health && break
+            sleep 2
+          done
+          curl -fsS http://localhost:8080/health
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.HAS_TOKEN == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: env.HAS_TOKEN == 'true'
+      - name: Contract tests
+        if: env.HAS_TOKEN == 'true'
+        env:
+          SUBSTRATAL_CONTRACT_API: http://localhost:8080
+          SUBSTRATAL_CONTRACT_EMAIL: ${{ env.ADMIN_EMAIL }}
+          SUBSTRATAL_CONTRACT_PASSWORD: ${{ env.ADMIN_PASSWORD }}
+        run: cargo test -p substratal-core --no-default-features --test contract -- --nocapture
+      - name: Devserver log
+        if: failure() && env.HAS_TOKEN == 'true'
+        run: tail -100 devserver.log
