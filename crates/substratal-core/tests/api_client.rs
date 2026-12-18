@@ -359,3 +359,27 @@ async fn step_up_swaps_the_access_token_and_keeps_the_refresh_token() {
         .unwrap();
     assert_eq!(reauth.header("substratal-version"), Some("1"));
 }
+
+#[tokio::test]
+async fn list_page_asks_for_totals_and_drops_empty_filters() {
+    let (base, seen) = stub(Arc::new(|r| match r.path.as_str() {
+        "/auth/login" => (200, vec![], SESSION.into()),
+        _ => (
+            200,
+            vec![],
+            r#"{"data":[{"id":"role_platform_support"}],"page":{"next_cursor":null,"has_more":false,"total":1}}"#.into(),
+        ),
+    }))
+    .await;
+    let api = client(base);
+    api.login("a@b.c", "pw").await.unwrap();
+    let q = vec![
+        ("scope".to_string(), "platform".to_string()),
+        ("q".to_string(), String::new()),
+    ];
+    let page = api.list_page("roles", &q, None, 50).await.unwrap();
+    assert_eq!(page.page.total, Some(1));
+    assert_eq!(page.data[0]["id"], "role_platform_support");
+    let path = seen.lock().unwrap()[1].path.clone();
+    assert_eq!(path, "/roles?limit=50&include=total&scope=platform");
+}

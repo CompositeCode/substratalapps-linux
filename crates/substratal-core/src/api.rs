@@ -532,6 +532,28 @@ impl ApiClient {
     }
 
     /// `GET /users` (USR-01).
+    /// One page of any list endpoint as raw JSON rows, for screens that show
+    /// a resource's fields without a typed model (`include=total` asks for the
+    /// matching-row count).
+    pub async fn list_page(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<Page<Value>> {
+        let mut req = Request::get(path)
+            .query("limit", limit)
+            .query("include", "total");
+        for (k, v) in query.iter().filter(|(_, v)| !v.is_empty()) {
+            req = req.query(k, v);
+        }
+        if let Some(c) = cursor {
+            req = req.query("cursor", c);
+        }
+        Ok(self.execute(req).await?.data)
+    }
+
     pub async fn list_users(
         &self,
         q: Option<&str>,
