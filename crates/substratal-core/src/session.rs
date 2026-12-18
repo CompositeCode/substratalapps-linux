@@ -90,6 +90,20 @@ impl SessionStore {
         self.secrets.get(&self.env_key, REFRESH_TOKEN).await
     }
 
+    /// Swaps in a new access token for the same session (step-up
+    /// re-authentication). The refresh token doesn't change.
+    pub async fn replace_access_token(
+        &self,
+        access_token: &str,
+        expires_in: u64,
+    ) -> crate::Result<Tokens> {
+        let mut guard = self.tokens.lock().await;
+        let t = guard.as_mut().ok_or(crate::Error::SignedOut)?;
+        t.access_token = access_token.to_string();
+        t.expires_at = Instant::now() + Duration::from_secs(expires_in);
+        Ok(t.clone())
+    }
+
     /// Wipes credentials (sign out, `session_revoked`, failed refresh).
     pub async fn clear(&self) -> crate::Result<()> {
         *self.tokens.lock().await = None;

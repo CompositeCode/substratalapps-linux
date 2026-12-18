@@ -390,6 +390,25 @@ impl ApiClient {
     }
 
     /// `POST /auth/mfa/verify` with a 6-digit code or a recovery code.
+    /// `POST /auth/reauthenticate`: step-up with a 6-digit code or a recovery
+    /// code. Operations marked `x-substratal-step-up` then work for 10 minutes.
+    pub async fn reauthenticate(&self, code: &str) -> Result<crate::models::Reauthentication> {
+        let code = code.trim();
+        let body = if code.len() == 6 && code.chars().all(|c| c.is_ascii_digit()) {
+            serde_json::json!({ "code": code })
+        } else {
+            serde_json::json!({ "recovery_code": code })
+        };
+        let r: crate::models::Reauthentication = self
+            .execute(Request::post("auth/reauthenticate").json(&body))
+            .await?
+            .data;
+        self.session
+            .replace_access_token(&r.access_token, r.expires_in)
+            .await?;
+        Ok(r)
+    }
+
     pub async fn verify_mfa(&self, mfa_token: &str, code: &str) -> Result<AuthSession> {
         let code = code.trim();
         let body = if code.len() == 6 && code.chars().all(|c| c.is_ascii_digit()) {
@@ -466,6 +485,7 @@ impl ApiClient {
 
         let mut caps = Capabilities::member();
         caps.mfa_enabled = me.mfa_enabled;
+        caps.mfa_enrollment_required = me.mfa_enrollment_required;
         caps.plan = Some(me.plan);
 
         let assigned: Vec<String> = match assignments {

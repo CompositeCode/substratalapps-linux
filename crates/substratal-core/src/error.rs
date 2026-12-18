@@ -45,6 +45,13 @@ impl Error {
         }
     }
 
+    /// `403 reauthentication_required`: the operation needs a second factor
+    /// proven in the last 10 minutes (Auth → Step-up). Prompt for a code,
+    /// call `ApiClient::reauthenticate`, and retry the same request.
+    pub fn needs_step_up(&self) -> bool {
+        self.code() == Some("reauthentication_required")
+    }
+
     pub fn request_id(&self) -> Option<&str> {
         match self {
             Error::Api(e) => e.request_id.as_deref(),
@@ -165,6 +172,14 @@ impl ApiError {
             }
             "not_implemented" => "This feature isn't available yet.",
             "validation_failed" => "Some fields need attention.",
+            "reauthentication_required" => {
+                "Confirm it's you: enter a code from your authenticator app."
+            }
+            "mfa_enrollment_required" => {
+                "Turn on two-factor authentication to use administration features."
+            }
+            "mfa_not_enabled" => "Turn on two-factor authentication first.",
+            "too_many_attempts" => "Too many attempts. Wait a few minutes, then try again.",
             "api_version_required" | "unsupported_api_version" | "method_not_allowed" => {
                 "Something went wrong in the app. Try again, and update the app if it keeps happening."
             }

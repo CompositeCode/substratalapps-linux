@@ -82,6 +82,8 @@ pub struct Capabilities {
     pub admin_of_orgs: Vec<String>,
     pub plan: Option<Plan>,
     pub mfa_enabled: bool,
+    /// Staff without MFA: admin features stay locked until they enroll.
+    pub mfa_enrollment_required: bool,
     pub flags: BTreeSet<String>,
 }
 

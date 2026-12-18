@@ -180,7 +180,10 @@ mod tests {
 
     #[test]
     fn registry_has_every_screen() {
-        assert_eq!(all().iter().filter(|s| s.on_linux()).count(), 75);
+        // The 75 Hub screens of the spec's first edition, plus any added since
+        // (APL-08 arrived in the shared spec before linux/SCREENS.md).
+        assert!(all().iter().filter(|s| s.on_linux()).count() >= 75);
+        assert!(get("APL-08").is_some_and(|s| s.on_linux()));
         assert!(
             all()
                 .iter()

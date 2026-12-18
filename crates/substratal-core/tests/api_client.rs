@@ -314,3 +314,48 @@ async fn writes_send_idempotency_key_and_if_match() {
     assert_eq!(log[1].header("idempotency-key"), Some(key.as_str()));
     assert_eq!(log[2].header("if-match"), Some("\"v3\""));
 }
+
+#[tokio::test]
+async fn step_up_swaps_the_access_token_and_keeps_the_refresh_token() {
+    let (base, seen) = stub(Arc::new(|r| match (r.path.as_str(), r.header("authorization")) {
+        ("/auth/login", _) => (200, vec![], SESSION.into()),
+        ("/users/usr_2/suspend", Some("Bearer at_1")) => (
+            403,
+            vec![],
+            r#"{"error":{"code":"reauthentication_required","message":"step up"}}"#.into(),
+        ),
+        ("/auth/reauthenticate", Some("Bearer at_1")) => (
+            200,
+            vec![],
+            r#"{"token_type":"Bearer","access_token":"at_mfa","expires_in":900,"mfa_verified_at":"2026-12-17T10:00:00Z"}"#.into(),
+        ),
+        ("/users/usr_2/suspend", Some("Bearer at_mfa")) => (200, vec![], "{}".into()),
+        _ => (500, vec![], "{}".into()),
+    }))
+    .await;
+    let api = client(base);
+    api.login("a@b.c", "pw").await.unwrap();
+    let err = api
+        .execute_raw(Request::post("users/usr_2/suspend").json(&serde_json::json!({})))
+        .await
+        .unwrap_err();
+    assert!(err.needs_step_up());
+    api.reauthenticate("123456").await.unwrap();
+    api.execute_raw(Request::post("users/usr_2/suspend").json(&serde_json::json!({})))
+        .await
+        .unwrap();
+    assert_eq!(
+        api.session()
+            .saved_refresh_token()
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("rtk_1")
+    );
+    let log = seen.lock().unwrap();
+    let reauth = log
+        .iter()
+        .find(|s| s.path == "/auth/reauthenticate")
+        .unwrap();
+    assert_eq!(reauth.header("substratal-version"), Some("1"));
+}

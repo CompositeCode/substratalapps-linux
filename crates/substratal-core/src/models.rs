@@ -81,6 +81,11 @@ pub struct User {
     pub status: UserStatus,
     #[serde(default)]
     pub mfa_enabled: bool,
+    /// Staff (holding a platform Role that grants a permission) without MFA.
+    /// Once the API enforces staff MFA, such sessions can only enroll, read
+    /// themselves, change password and sign out (Auth → Staff MFA).
+    #[serde(default)]
+    pub mfa_enrollment_required: bool,
     #[serde(default)]
     pub email_verified: bool,
     #[serde(default)]
@@ -98,6 +103,21 @@ pub struct User {
 pub struct PageInfo {
     pub next_cursor: Option<String>,
     pub has_more: bool,
+    /// Only with `include=total`: rows matching the filters across all pages
+    /// (10 000 when `total_capped`).
+    #[serde(default)]
+    pub total: Option<u64>,
+    #[serde(default)]
+    pub total_capped: bool,
+}
+
+/// `Reauthentication`: a fresh access token after step-up; the refresh token
+/// is unchanged.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Reauthentication {
+    pub access_token: String,
+    pub expires_in: u64,
+    pub mfa_verified_at: String,
 }
 
 /// Any `*Page` envelope: `{ data: [...], page: { next_cursor, has_more } }`.

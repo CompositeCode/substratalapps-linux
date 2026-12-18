@@ -106,11 +106,21 @@ impl Shell {
         let preview_banner =
             adw::Banner::new("Preview mode: layout only, nothing is loaded from the API");
         preview_banner.set_revealed(ctx.is_preview());
+        // Staff MFA (Auth → Staff MFA): staff without a second factor can
+        // only enroll, read themselves, change password and sign out.
+        let mfa_banner = adw::Banner::builder()
+            .title("Turn on two-factor authentication to use administration features.")
+            .button_label("Turn On")
+            .action_name("win.navigate")
+            .action_target(&"/account/security/2fa/enable".to_variant())
+            .revealed(ctx.caps.borrow().mfa_enrollment_required)
+            .build();
 
         let body = adw::Bin::new();
         let content_view = adw::ToolbarView::new();
         content_view.add_top_bar(&header);
         for b in [
+            &mfa_banner,
             &preview_banner,
             &env_banner,
             &update_banner,

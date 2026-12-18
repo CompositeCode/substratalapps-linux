@@ -1,6 +1,6 @@
 {
- "source": "CompositeCode/substratalapps-applications-specs",
- "commit": "cebf6794b2d0ddf505abc82e7d61d175496c25df",
+ "source": "https://specs.substratalapps.com/spec/",
+ "commit": "807d251",
  "screens": [
   {
    "id": "AUTH-01",
@@ -93,7 +93,7 @@
    "archetype": "auth",
    "phase": "MVP",
    "who": "Holder of mfa_token",
-   "purpose": "Complete sign-in with a TOTP code or a recovery code.",
+   "purpose": "Complete sign-in with a passkey, a TOTP code or a recovery code.",
    "loads": "",
    "states": "Challenge expired",
    "notes": "",
@@ -101,11 +101,18 @@
    "container": "Separate `AdwWindow` with `AdwClamp`",
    "elements": [
     {
+     "name": "Use a passkey",
+     "kind": "primary-button",
+     "control": "GtkButton .suggested-action .pill",
+     "data": "`POST /auth/mfa/passkey-options {mfa_token}` → platform passkey prompt → `POST /auth/mfa/verify {mfa_token, passkey}`",
+     "rules": "shown first when `methods` includes `passkey` and the platform supports passkeys (CLIENT-ARCHITECTURE §4.4); cancelling the OS prompt falls back to the code field"
+    },
+    {
      "name": "Code",
      "kind": "otp-field",
      "control": "AdwEntryRow input-purpose=digits",
      "data": "body.code",
-     "rules": "6 digits; paste fills all; auto-submit on 6th digit; OS one-time-code autofill"
+     "rules": "only if `methods` includes totp; 6 digits; paste fills all; auto-submit on 6th digit; OS one-time-code autofill"
     },
     {
      "name": "Use a recovery code",
@@ -140,7 +147,7 @@
     {
      "action": "Verify",
      "call": "POST /auth/mfa/verify",
-     "result": "200 → same as AUTH-01 success. 401 → \"That code didn't work.\" clear field. Expired → back to AUTH-01 with message. 429 → countdown."
+     "result": "200 → same as AUTH-01 success. 401 → \"That code didn't work.\" clear field. 401 passkey_invalid / 404 passkey_not_registered → \"That passkey didn't work. Try another, or use a code.\" Expired → back to AUTH-01 with message. 429 → countdown."
     }
    ],
    "platforms": [
@@ -157,7 +164,7 @@
    "phase": "MVP",
    "who": "Unauthenticated",
    "purpose": "Self-service signup with email and password.",
-   "loads": "",
+   "loads": "`GET /platform/settings` (no sign-in needed) → `signup_open`, `announcement`. When `signup_open` is false, hide the form and say \"Sign-up is closed right now. If you were invited, use the link in your invitation email.\"",
    "states": "",
    "notes": "Pass `application_id` through when signup started from an app's link; it is recorded as signup_application_id. Every new User starts on the Free plan and receives platform-managed `free` Entitlements to every free Application, including the Hub itself (`app_hub`). No plan choice at signup; upgrading is BIL-01.",
    "entry_points": "AUTH-01 link; Marketing/app deep link with optional `application_id`",
@@ -195,15 +202,15 @@
      "name": "Terms / Privacy",
      "kind": "links",
      "control": "GtkLinkButton",
-     "data": "external",
-     "rules": ""
+     "data": "[Terms of Service](https://docs.substratalapps.com/legal/terms/) · [Privacy Policy](https://docs.substratalapps.com/legal/privacy/)",
+     "rules": "\"By creating an account you agree to the Terms of Service and Privacy Policy.\" Opens in the system browser"
     }
    ],
    "actions": [
     {
      "action": "Create account",
      "call": "POST /auth/signup",
-     "result": "201 AuthSession → AUTH-04 (verify pending) then APP-01. 409 email_taken → \"An account with this email may already exist. Sign in or reset your password.\" (with details.reason invitation_pending the API re-sends the invitation: say \"Check your email for your invitation.\") 422 → field errors."
+     "result": "403 signup_closed → the closed state above. 201 AuthSession → AUTH-04 (verify pending) then APP-01. 409 email_taken → \"An account with this email may already exist. Sign in or reset your password.\" (with details.reason invitation_pending the API re-sends the invitation: say \"Check your email for your invitation.\") 422 → field errors."
     }
    ],
    "platforms": [
@@ -430,7 +437,7 @@
    "purpose": "View and edit the signed-in user's global profile.",
    "loads": "`GET /users/me` · `GET /users/me/profile`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
-   "notes": "*The API stores `avatar_url` only. Upload target is a client-side decision (spec gap — see OPEN-QUESTIONS).",
+   "notes": "The API hosts the image; the client never chooses a storage location. `PATCH` still accepts an external `https` avatar URL, but the Hub always uploads.",
    "entry_points": "",
    "container": "`AdwPreferencesPage`",
    "elements": [
@@ -438,8 +445,8 @@
      "name": "Avatar",
      "kind": "image-picker",
      "control": "GtkFileDialog (portal)",
-     "data": "Profile.avatar_url",
-     "rules": "camera / photo library / file / paste; client uploads to app asset storage then PATCHes URL*"
+     "data": "Profile.avatar_url (hosted at `https://assets.substratalapps.com`)",
+     "rules": "camera / photo library / file / paste; crop square; PNG, JPEG or WebP, ≤ 2 MB, ≤ 2048 × 2048; upload flow in CLIENT-ARCHITECTURE §4.3. **Remove photo** → initials"
     },
     {
      "name": "Display name",
@@ -503,6 +510,16 @@
      "action": "Edit field",
      "call": "PATCH /users/me/profile (If-Match)",
      "result": "Save per field; 409 version_conflict → reload prompt; 422 → field error."
+    },
+    {
+     "action": "Change photo",
+     "call": "POST /users/me/avatar/uploads {content_type, content_length}` → POST the file to `url` with `fields` → `POST /users/me/avatar/uploads/{uploadId}/complete",
+     "result": "progress on the avatar; 200 Profile → new `avatar_url`. 422 invalid_image (`details.reason`) → \"That image can't be used: {reason}.\"; 404 upload_not_found → start again; 429 → 10 uploads an hour"
+    },
+    {
+     "action": "Remove photo",
+     "call": "DELETE /users/me/avatar",
+     "result": "204 → initials"
     },
     {
      "action": "Sign out",
@@ -629,11 +646,18 @@
      "rules": "\"Change…\""
     },
     {
+     "name": "Passkeys",
+     "kind": "list",
+     "control": "GtkListBox .boxed-list",
+     "data": "`GET /users/me/mfa/passkeys`: name, created_at, last_used_at, synced (`backup_state`)",
+     "rules": "Add passkey → `POST /users/me/mfa/passkeys/registration-options` → platform prompt → `POST /users/me/mfa/passkeys {attestation, name}`; Rename → `PATCH …/{passkeyId}` (If-Match); Remove → `DELETE …/{passkeyId}` (step-up; removing the last method turns two-step off). Up to 10 (409 passkey_limit_reached). Hidden where the platform has no passkey support"
+    },
+    {
      "name": "Two-factor authentication",
      "kind": "toggle",
      "control": "AdwSwitchRow",
-     "data": "User.mfa_enabled",
-     "rules": "on → ACC-05; off → ACC-06"
+     "data": "User.mfa_enabled (TOTP or a passkey)",
+     "rules": "on → ACC-05; off → ACC-06 (off needs step-up). When `mfa_enrollment_required` is true, a banner above: \"Your staff role needs two-step verification. Turn it on to keep using admin features.\" (required from 5 Nov 2026)"
     },
     {
      "name": "Sessions",
@@ -689,13 +713,20 @@
    "archetype": "wizard",
    "phase": "MVP",
    "who": "Self",
-   "purpose": "Enroll an authenticator app (TOTP) and save recovery codes.",
+   "purpose": "Turn on two-step verification with a passkey (recommended) or an authenticator app (TOTP), and save recovery codes.",
    "loads": "",
    "states": "Cancel before confirm leaves MFA off (no server cleanup needed)",
    "notes": "",
    "entry_points": "",
    "container": "`AdwDialog` with `AdwNavigationView` pages",
    "elements": [
+    {
+     "name": "Step 0 — Method",
+     "kind": "radio-group",
+     "control": "GtkCheckButton group",
+     "data": "Passkey (recommended) · Authenticator app",
+     "rules": "passkey: registration-options → platform prompt → `POST /users/me/mfa/passkeys`; recovery codes come with the first method"
+    },
     {
      "name": "Step 1 — Scan",
      "kind": "qr + secret",
@@ -722,7 +753,7 @@
     {
      "action": "Start",
      "call": "POST /users/me/mfa/totp",
-     "result": "409 → already enabled; close."
+     "result": "409 → already enabled; close. 403 recent_sign_in_required (a first method needs a password sign-in in the last 10 minutes) → \"Sign in again to turn on two-step verification.\" → AUTH-01, then back here. Adding a second method needs step-up instead"
     },
     {
      "action": "Confirm",
@@ -830,7 +861,7 @@
    "purpose": "Request erasure: deactivate now, erase after 7 days.",
    "loads": "",
    "states": "",
-   "notes": "If the User has an individual Standard subscription, warn first and link to \"Manage billing\" (BIL-03) — erasure doesn't cancel Stripe billing by itself (see OPEN-QUESTIONS).",
+   "notes": "If the User has an individual Standard subscription, warn first and link to \"Manage billing\" (BIL-03) — erasure doesn't cancel the subscription by itself (see OPEN-QUESTIONS).",
    "entry_points": "",
    "container": "`AdwAlertDialog` (`extra-child` for fields)",
    "elements": [
@@ -839,7 +870,7 @@
      "kind": "text",
      "control": "GtkLabel",
      "data": "",
-     "rules": "list: signed out everywhere; apps lose access; erased on {date}; support can cancel within 7 days"
+     "rules": "list: signed out everywhere; apps lose access; erased on {date}; support can cancel within 7 days. Link: [Account and Data Deletion](https://docs.substratalapps.com/legal/data-deletion/)"
     },
     {
      "name": "Reason",
@@ -1017,7 +1048,7 @@
      "kind": "badge",
      "control": "StatusBadge (.status-badge box)",
      "data": "Application.access_tier",
-     "rules": "\"Free\" or \"Standard\""
+     "rules": "\"Free\", \"Standard\" (Substratal's own apps) or \"Invite only\" (`restricted`: the developer grants access, and may charge for it themselves)"
     },
     {
      "name": "Your roles",
@@ -1031,7 +1062,7 @@
      "kind": "button",
      "control": "GtkButton",
      "data": "",
-     "rules": "Active → Open; none + standard tier + plan free → Upgrade to Standard (BIL-01); none+public → Get access; disabled/expired/revoked → Contact support (support_url)"
+     "rules": "Active → Open; none + standard tier + plan free → Upgrade to Standard (BIL-01); none+public → Get access; disabled/expired/revoked → Contact support (support_url); none + `restricted` tier → \"Ask {developer} for access\" (support_url), never Upgrade"
     },
     {
      "name": "Notification settings",
@@ -1212,14 +1243,14 @@
      "name": "Light theme",
      "kind": "swatch picker",
      "control": "GtkFlowBox of swatch GtkCheckButtons (grouped) in an AdwPreferencesGroup",
-     "data": "`app_hub` setting `appearance.light_theme`",
+     "data": "`app_hub` setting `light_theme`",
      "rules": "5 themes: Teal Ledger, Indigo Root, **Moss Paper (default)**, Coral Clay, Spore Pink. Each swatch previews background, sidebar, accent and text; selected swatch shows a check and accent ring; accessible name \"{name} light theme, selected\""
     },
     {
      "name": "Dark theme",
      "kind": "swatch picker",
      "control": "GtkFlowBox of swatch GtkCheckButtons (grouped) in an AdwPreferencesGroup",
-     "data": "`app_hub` setting `appearance.dark_theme`",
+     "data": "`app_hub` setting `dark_theme`",
      "rules": "5 themes: Night Soil, Deep Teal, Graphite Spore, **Forest Floor (default)**, Ember Clay. Same behaviour as Light theme"
     },
     {
@@ -1256,6 +1287,13 @@
      "control": "GtkListBox .boxed-list",
      "data": "Global + each app with active access",
      "rules": "→ SET-02 (desktop: middle column)"
+    },
+    {
+     "name": "About & legal",
+     "kind": "link list",
+     "control": "AdwActionRow links",
+     "data": "app version, API version (`Substratal-Version` and the `openapi.yaml` revision the build was generated from); [Terms](https://docs.substratalapps.com/legal/terms/), [Privacy](https://docs.substratalapps.com/legal/privacy/), [EULA](https://docs.substratalapps.com/legal/eula/), [Cookie Notice](https://docs.substratalapps.com/legal/cookies/) (web only), [Licenses](https://docs.substratalapps.com/legal/copyright/)",
+     "rules": "Substratal Apps is operated by Substratal Apps LLC; links open in the system browser"
     }
    ],
    "actions": [
@@ -1266,7 +1304,7 @@
     },
     {
      "action": "Choose a light or dark theme",
-     "call": "PATCH /users/me/apps/app_hub/settings (If-Match)` with `appearance.light_theme` / `appearance.dark_theme",
+     "call": "PATCH /users/me/apps/app_hub/settings (If-Match)` with `light_theme` / `dark_theme",
      "result": "Apply instantly, cache locally, then sync; 409 → refetch and re-apply; 422 → revert + toast \"Couldn't save your theme. Try again.\""
     }
    ],
@@ -1347,12 +1385,19 @@
    "phase": "MVP",
    "who": "Signed in (all orgs with organizations.manage)",
    "purpose": "Organizations you belong to, plus pending invitations.",
-   "loads": "`GET /organizations`",
+   "loads": "`GET /organizations?include=total`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
    "container": "Nested `AdwNavigationSplitView` list pane",
    "elements": [
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"{n} organizations\"; capped → \"10,000+ organizations\"; follows the filters"
+    },
     {
      "name": "Pending invitations",
      "kind": "section",
@@ -1432,12 +1477,19 @@
    "phase": "MVP",
    "who": "Member (read), org_admin / organizations.manage (write)",
    "purpose": "See and manage members and pending invitations.",
-   "loads": "`GET /organizations/{id}` · `GET /organizations/{id}/members`",
+   "loads": "`GET /organizations/{id}` · `GET /organizations/{id}/members?include=total`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
    "container": "Content pane; `AdwViewSwitcher`; header-bar actions",
    "elements": [
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"{n} members\"; capped → \"10,000+ members\"; follows the filters"
+    },
     {
      "name": "Header",
      "kind": "avatar + name + id-chip + status",
@@ -1803,11 +1855,11 @@
    "container": "`AdwAlertDialog` (`extra-child` for fields)",
    "elements": [
     {
-     "name": "Org name + inviter",
+     "name": "Org name",
      "kind": "text",
      "control": "GtkLabel",
-     "data": "Organization",
-     "rules": ""
+     "data": "Organization.name",
+     "rules": "The API doesn't record who sent an invitation, so don't name an inviter"
     },
     {
      "name": "Accept",
@@ -1850,7 +1902,7 @@
    "phase": "MVP",
    "who": "users.list (write actions need users.manage)",
    "purpose": "Find and manage user accounts.",
-   "loads": "`GET /users?limit=50&cursor&status&q&application_id&organization_id&created_after&created_before`",
+   "loads": "`GET /users?limit=50&cursor&status&q&application_id&organization_id&role_id&created_after&created_before&include=total`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
@@ -1874,8 +1926,15 @@
      "name": "More filters",
      "kind": "menu",
      "control": "GtkMenuButton",
-     "data": "application_id, organization_id, created range",
-     "rules": ""
+     "data": "application_id, organization_id, role_id, created range",
+     "rules": "role_id: explicit assignments (ROL-02 Holders links here)"
+    },
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"1,204 users\"; capped → \"10,000+ users\"; follows the filters"
     },
     {
      "name": "Columns",
@@ -1889,7 +1948,7 @@
      "kind": "selection",
      "control": "AdwComboRow",
      "data": "",
-     "rules": "bulk: Suspend, Resend invitation, Export CSV (client-side of loaded rows)"
+     "rules": "bulk: Suspend (`POST /users/bulk-suspend`, up to 25 per call, step-up, per-row results), Resend invitation (one request per row), Export CSV (client-side of loaded rows)"
     },
     {
      "name": "Invite user",
@@ -1936,14 +1995,14 @@
      "kind": "email-field",
      "control": "AdwEntryRow input-purpose=email",
      "data": "body.email",
-     "rules": "required"
+     "rules": "required; pasting several addresses (comma or newline) switches to **Invite several**: `POST /users/bulk-invite {emails[], application_id?}` (up to 25, Idempotency-Key), then a per-address result list"
     },
     {
      "name": "Display name",
      "kind": "text-field",
      "control": "AdwEntryRow",
      "data": "body.display_name",
-     "rules": "optional"
+     "rules": "optional; hidden for Invite several"
     },
     {
      "name": "Send invitation email",
@@ -1981,7 +2040,7 @@
    "phase": "MVP",
    "who": "users.list (read), users.manage (write)",
    "purpose": "One user's account state and administrative actions.",
-   "loads": "`GET /users/{id}` · `GET /users/{id}/profile` · `GET /users/{id}/subscription (billing.manage only)`",
+   "loads": "`GET /users/{id}` · `GET /users/{id}/profile` · `GET /users/{id}/subscription (billing.manage only)` · `GET /users/{id}/erasure-requests/current` (users.manage, when the User is `deleted`; `404 erasure_not_scheduled` = none pending)",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
@@ -2005,7 +2064,7 @@
      "name": "Facts",
      "kind": "key-value list",
      "control": "AdwActionRow subtitle",
-     "data": "email_verified, pending_email, mfa_enabled, plan, plan_sources, created_at, last_login_at, signup_application_id, test_mode, expires_at (test-mode Users only: \"Expires in 3 h\" / \"Expired\")",
+     "data": "email_verified, pending_email, mfa_enabled, plan, plan_sources, created_at, last_login_at, signup_application_id, test_mode, expires_at (test-mode Users only: \"Expires in 3 h\" / \"Expired\"), mfa_enrollment_required (staff without two-step: \"Staff access starts once they turn on two-step verification\"), erasure `scheduled_for` (\"Erased on {date}\")",
      "rules": "plan_sources link to the org or to BIL-01 subscription view (billing.manage)"
     },
     {
@@ -2030,7 +2089,7 @@
     {
      "action": "Reset two-factor",
      "call": "DELETE /users/{id}/mfa/totp",
-     "result": "confirm"
+     "result": "confirm: \"This removes their authenticator app and every passkey.\" 409 mfa_not_enabled → already off"
     },
     {
      "action": "Export",
@@ -2040,12 +2099,12 @@
     {
      "action": "Delete",
      "call": "DELETE /users/{id}",
-     "result": "confirm"
+     "result": "confirm. Step-up: `403 reauthentication_required` → GLB-03 **Confirm it's you**, then retry."
     },
     {
      "action": "Cancel erasure",
      "call": "DELETE /users/{id}/erasure-requests/current",
-     "result": "visible during 7-day window"
+     "result": "shown only while `GET …/erasure-requests/current` returns a scheduled request (the 7-day window)"
     },
     {
      "action": "Extend (test-mode)",
@@ -2125,7 +2184,7 @@
     {
      "action": "Suspend",
      "call": "POST /users/{id}/suspend",
-     "result": "200 → badge Suspended. 409 → already suspended."
+     "result": "200 → badge Suspended. 409 → already suspended. Step-up: `403 reauthentication_required` → GLB-03 **Confirm it's you**, then retry."
     }
    ],
    "platforms": [
@@ -2375,12 +2434,19 @@
    "phase": "MVP",
    "who": "entitlements.manage or app owner (confined to own apps)",
    "purpose": "Every grant across users: audit expirations, trials, revocations.",
-   "loads": "`GET /entitlements?application_id&status&source&user_id&organization_id&order_id&ends_before&include_inactive`",
+   "loads": "`GET /entitlements?application_id&status&source&user_id&organization_id&order_id&ends_before&include_inactive&include=total`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
    "container": "`GtkColumnView` (.data-table) in a card",
    "elements": [
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"{n} access grants\"; capped → \"10,000+ access grants\"; follows the filters"
+    },
     {
      "name": "Filters",
      "kind": "chips/menus",
@@ -2400,7 +2466,7 @@
      "kind": "selection",
      "control": "AdwComboRow",
      "data": "",
-     "rules": "bulk Turn off (confirm, one PATCH per row, progress + per-row result)"
+     "rules": "bulk Turn off (confirm; `POST /entitlements/bulk-update`, up to 25 per call, per-row results)"
     }
    ],
    "actions": [
@@ -2422,14 +2488,21 @@
    "route": "/admin/roles",
    "archetype": "list",
    "phase": "MVP",
-   "who": "users.list (read), roles.manage (write)",
+   "who": "users.list (read), roles.manage (write); an Application's owner reads and edits that Application's roles without a platform permission",
    "purpose": "Platform and app roles.",
-   "loads": "`GET /roles?scope` · `GET /permissions (includes notifications.send)`",
+   "loads": "`GET /roles?scope&include=total` · `GET /permissions (includes notifications.send)`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
    "container": "Nested `AdwNavigationSplitView` list pane",
    "elements": [
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"{n} roles\"; capped → \"10,000+ roles\"; follows the filters"
+    },
     {
      "name": "Scope",
      "kind": "segmented",
@@ -2465,7 +2538,7 @@
    "route": "/admin/roles/:roleId",
    "archetype": "detail",
    "phase": "MVP",
-   "who": "users.list (read), roles.manage (write)",
+   "who": "users.list (read), roles.manage (write); an Application's owner, for that Application's roles",
    "purpose": "View or edit a role's permissions.",
    "loads": "`GET /roles/{id}` · `GET /permissions?scope`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
@@ -2513,7 +2586,7 @@
     {
      "action": "Save",
      "call": "PATCH /roles/{id} {description, permissions} (If-Match)",
-     "result": ""
+     "result": "422 unknown_permission → \"{key} isn't one of this application's permissions.\"; 404 role_not_found for another app's role"
     },
     {
      "action": "Delete",
@@ -2616,12 +2689,12 @@
     {
      "action": "Assign",
      "call": "POST /users/{id}/roles/{roleId}",
-     "result": "idempotent; 200 already held"
+     "result": "idempotent; 200 already held. Platform role: step-up (GLB-03 Confirm it's you). If the response has `mfa_enrollment_required: true`, say \"{name} needs two-step verification before this role takes effect.\""
     },
     {
      "action": "Remove",
      "call": "DELETE /users/{id}/roles/{roleId}",
-     "result": "409 → implicit role"
+     "result": "409 → implicit role. Platform role: step-up"
     }
    ],
    "platforms": [
@@ -2637,19 +2710,54 @@
    "archetype": "list",
    "phase": "MVP",
    "who": "Any (catalog), owner/applications.manage (manage)",
-   "purpose": "Applications you own or administer.",
-   "loads": "`GET /applications?owned=true (staff: all, filter review_status)`",
-   "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
+   "purpose": "Applications you own or administer, and (staff) the review queue.",
+   "loads": "`GET /applications?q&owned=true&include=total` (staff: all, with `review_status`, `access_tier`, `include_inactive`, `sort`) · `GET /push-credentials?status=failed&include=total` (health badge)",
+   "states": "Loading: skeleton after 300 ms; Empty: \"You don't own any applications yet.\" with Register app; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
    "container": "Nested `AdwNavigationSplitView` list pane",
    "elements": [
     {
+     "name": "Search",
+     "kind": "search",
+     "control": "GtkSearchEntry",
+     "data": "`q`: case-insensitive prefix of name or slug",
+     "rules": "combines with filters; no minimum length"
+    },
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"12 applications\"; capped → \"10,000+ applications\"; follows the filters"
+    },
+    {
+     "name": "Status filter",
+     "kind": "chips",
+     "control": "GtkToggleButton pills",
+     "data": "review_status approved \\",
+     "rules": "pending_review \\"
+    },
+    {
+     "name": "Sort",
+     "kind": "menu",
+     "control": "GtkMenuButton",
+     "data": "`sort=-created_at` (newest, default) \\",
+     "rules": "`created_at` (oldest)"
+    },
+    {
      "name": "Rows",
-     "kind": "list",
+     "kind": "list / table",
      "control": "GtkListBox .boxed-list",
-     "data": "ApplicationSummary: icon, name, slug, visibility, review_status",
-     "rules": ""
+     "data": "ApplicationSummary: icon, name, slug, visibility, access_tier, review_status, owner (`owner_user_id` → name, or `owner_organization_id` → org name), `holder_count`, `review_requested_at`",
+     "rules": "holders = active Entitlements (a User grant and an Organization grant count once each); pending_review rows show \"In review {n} days\" from `review_requested_at`; owner names resolve from the caller's cache, falling back to the id chip"
+    },
+    {
+     "name": "Push health",
+     "kind": "badge",
+     "control": "GtkLabel .badge",
+     "data": "failed push credentials across the caller's apps (`GET /push-credentials?status=failed`)",
+     "rules": "\"{n} push credentials failing\" → APL-07 of the first, or OPS-05 for staff; hidden at 0"
     },
     {
      "name": "Register app",
@@ -2720,7 +2828,14 @@
      "kind": "radio-group",
      "control": "GtkCheckButton group",
      "data": "access_tier free \\",
-     "rules": "standard (default standard)"
+     "rules": "restricted (default restricted); staff creating a first-party app also see standard"
+    },
+    {
+     "name": "First-party",
+     "kind": "toggle",
+     "control": "AdwSwitchRow",
+     "data": "first_party",
+     "rules": "applications.manage only; marks Substratal's own apps (defaults the tier to standard)"
     },
     {
      "name": "Owner",
@@ -2733,8 +2848,8 @@
      "name": "Icon",
      "kind": "image-picker",
      "control": "GtkFileDialog (portal)",
-     "data": "icon_url",
-     "rules": ""
+     "data": "icon_url (hosted)",
+     "rules": "square PNG, JPEG or WebP, ≤ 1 MB, ≤ 2048 × 2048; uploaded after the Application is created (`POST /applications/{id}/icon/uploads` → POST to `url` → `…/complete`), CLIENT-ARCHITECTURE §4.3"
     },
     {
      "name": "Support URL",
@@ -2770,34 +2885,41 @@
    "route": "/dev/apps/:appId",
    "archetype": "detail",
    "phase": "MVP",
-   "who": "Owner (configure), applications.manage (anything)",
-   "purpose": "Configure an application.",
+   "who": "Owner (configure), applications.manage (anything, including retire and delete)",
+   "purpose": "Configure an application, and (staff) review, retire or delete it.",
    "loads": "`GET /applications/{id}`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
-   "notes": "",
+   "notes": "Retiring cascades in one transaction: platform-managed Entitlements end, other active ones are revoked (`disabled_reason: application_retired`), API Keys are revoked, webhooks disabled, push credentials `disabled`, devices `inactive` (`application_retired`), and `access.revoked` fires. Roles, settings, audit history and the slug stay. Suspension doesn't cascade.",
    "entry_points": "",
    "container": "Content pane; `AdwViewSwitcher`; header-bar actions",
    "elements": [
     {
      "name": "Header",
-     "kind": "icon, name, id-chip, review StatusBadge, \"Third-party\" chip when `self_registered`",
+     "kind": "icon, name, id-chip, review StatusBadge, \"Third-party\" chip when `self_registered`, \"Test\" chip when `test_mode`",
      "control": "GtkLabel .monospace + copy",
      "data": "",
-     "rules": ""
+     "rules": "subtitle: owner (user or organization) · \"{holder_count} people have access\" · \"In review for {n} days\" while `pending_review`"
     },
     {
      "name": "Tabs",
      "kind": "tabs",
      "control": "AdwViewSwitcher / AdwInlineViewSwitcher",
-     "data": "Overview · Settings schema · Permissions & roles · Push · Keys · Webhooks · Access · Activity",
-     "rules": "Push = APL-07; Keys/Webhooks/Access = KEY-01/WHK-01/ACX-05 filtered to app"
+     "data": "Overview · Settings schema · Permissions & roles · Push · Keys · Webhooks · Access · Usage · Activity",
+     "rules": "Push = APL-07; Keys/Webhooks/Access = KEY-01/WHK-01/ACX-05 filtered to app; Usage = `GET /usage?application_id={id}&group_by=operation` (owner or operations.view): requests, error rate and latency per day, by operation"
+    },
+    {
+     "name": "Icon",
+     "kind": "image-picker",
+     "control": "GtkFileDialog (portal)",
+     "data": "`POST /applications/{id}/icon/uploads` → POST the file to `url` → `POST /applications/{id}/icon/uploads/{uploadId}/complete` (200 Application); **Remove icon** → `DELETE /applications/{id}/icon`",
+     "rules": "owner or applications.manage; square, ≤ 1 MB; 422 invalid_image; audited as `application.icon_changed`"
     },
     {
      "name": "Fields",
      "kind": "settings rows",
      "control": "Adw*Rows",
-     "data": "name, description, launch_url, redirect_uris, support_url, email_from_name, icon_url (owner); visibility, access_tier (applications.manage)",
-     "rules": "slug read-only with lock"
+     "data": "name, description, launch_url, redirect_uris, support_url, email_from_name (owner); visibility, first_party (applications.manage); access_tier (owner: free \\",
+     "rules": "restricted while approved or pending_review, 10 changes a day, 409 application_not_available otherwise; staff on first-party apps)"
     },
     {
      "name": "Platform alerts",
@@ -2810,15 +2932,39 @@
      "name": "Review notes",
      "kind": "banner",
      "control": "AdwBanner",
-     "data": "review_status rejected/suspended + review_notes",
-     "rules": ""
+     "data": "review_status rejected/suspended/retired + review_notes",
+     "rules": "retired: \"Retired on {date}. {review_notes}\" and no edit, add-key, add-webhook or add-credential actions"
+    },
+    {
+     "name": "Retire application…",
+     "kind": "destructive-row",
+     "control": "AdwButtonRow .destructive-action",
+     "data": "PATCH {review_status: retired, review_notes}",
+     "rules": "applications.manage; only from `approved` or `suspended`; review_notes required; confirm lists what is cut off (below). Can't be undone"
+    },
+    {
+     "name": "Delete test application…",
+     "kind": "destructive-row",
+     "control": "AdwButtonRow .destructive-action",
+     "data": "DELETE /applications/{id}",
+     "rules": "applications.manage; only when `test_mode`; confirm by typing the slug"
     }
    ],
    "actions": [
     {
      "action": "Save field",
      "call": "PATCH /applications/{id} (If-Match)",
-     "result": "422 → field errors"
+     "result": "422 → field errors; 409 application_retired → reload as retired"
+    },
+    {
+     "action": "Retire",
+     "call": "PATCH /applications/{id} {review_status: \"retired\", review_notes} (If-Match)",
+     "result": "200 → banner + toast \"Retired. {n} access grants, {k} keys, {w} webhooks and {p} push credentials were cut off.\" from the `application.retired` audit event's `after.cut_off` (AUD-02 link). 403 live_mode_required → \"Retiring a live application needs a live-mode sign-in.\" 409 invalid_review_transition → \"Only approved or suspended applications can be retired.\""
+    },
+    {
+     "action": "Delete",
+     "call": "DELETE /applications/{id}",
+     "result": "204 → APL-01 with toast. 409 application_not_deletable → \"Only test-mode applications can be deleted. Retire it instead.\" 409 application_in_use → list `details.references` (keys, webhooks, grants…) with links"
     }
    ],
    "platforms": [
@@ -2984,7 +3130,7 @@
    "purpose": "Configure APNs, FCM and Web Push for an Application so it can send push notifications.",
    "loads": "`GET /applications/{id}/push-credentials`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
-   "notes": "To prove a credential end to end, the owner registers a device of their own app and uses its device test (NTF-03 lists only devices the owner holds).",
+   "notes": "`disabled` means the Application was retired; it can't be re-enabled. To prove a credential end to end, test from the Application itself: `POST /users/{id}/devices/{deviceId}/test` accepts the device's own user or the Application's own key, so the app (or its backend, with its key) sends the test to a device registered to it. The Hub doesn't offer it here or on NTF-03, which tests the Hub's own devices only.",
    "entry_points": "",
    "container": "`AdwViewStack` page",
    "elements": [
@@ -3042,7 +3188,7 @@
     {
      "action": "Add",
      "call": "POST /applications/{id}/push-credentials",
-     "result": "201; 409 push_credential_exists → Edit; 422 invalid_push_credential → field error; 400 user_token_required never happens in the Hub (User token)"
+     "result": "201; 409 push_credential_exists → Edit; 409 application_retired → hide Add; 422 invalid_push_credential → field error; 400 user_token_required never happens in the Hub (User token)"
     },
     {
      "action": "Fetch one",
@@ -3074,12 +3220,26 @@
    "phase": "MVP",
    "who": "api_keys.manage or app owner",
    "purpose": "Service and agent credentials.",
-   "loads": "`GET /api-keys?scope&mode&intended_use&include_inactive`",
+   "loads": "`GET /api-keys?q&scope&mode&intended_use&include_inactive&include=total`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
    "container": "`GtkColumnView` (.data-table) in a card",
    "elements": [
+    {
+     "name": "Search",
+     "kind": "search",
+     "control": "GtkSearchEntry",
+     "data": "`q`: case-insensitive prefix of name",
+     "rules": "combines with filters"
+    },
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"{n} keys\"; capped → \"10,000+ keys\"; follows the filters"
+    },
     {
      "name": "Filters",
      "kind": "chips",
@@ -3171,13 +3331,20 @@
      "control": "GtkCalendar in popover",
      "data": "expires_at",
      "rules": "optional; presets 30/90/365 days"
+    },
+    {
+     "name": "Rate limit",
+     "kind": "number-field",
+     "control": "AdwSpinRow",
+     "data": "rate_limit_per_minute",
+     "rules": "platform `api_keys.manage` only (hidden for app owners: sending it is `403`); 1–10,000 per minute; empty = default 100"
     }
    ],
    "actions": [
     {
      "action": "Create",
      "call": "POST /api-keys",
-     "result": "201 ApiKeyWithSecret → KEY-03"
+     "result": "201 ApiKeyWithSecret → KEY-03. A platform-scoped key needs step-up (GLB-03 Confirm it's you)"
     }
    ],
    "platforms": [
@@ -3237,7 +3404,7 @@
    "phase": "MVP",
    "who": "api_keys.manage or app owner",
    "purpose": "Edit, rotate or revoke a key.",
-   "loads": "`GET /api-keys/{id}` · `GET /audit-events?actor_id={id}`",
+   "loads": "`GET /api-keys/{id}` · `GET /audit-events?actor_id={id}` · Usage: `GET /usage?api_key_id={id}&granularity=day` (operations.view; an owner adds `application_id` of the key's app)",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
@@ -3247,8 +3414,15 @@
      "name": "Fields",
      "kind": "settings rows",
      "control": "Adw*Rows",
-     "data": "name, permissions, restrict_destructive (editable); scope, mode, intended_use, expires_at, created_by, last_used_at (read-only)",
-     "rules": ""
+     "data": "name, permissions, restrict_destructive (editable); rate_limit_per_minute (platform api_keys.manage only; empty = default 100); scope, mode, intended_use, expires_at, created_by, last_used_at (read-only)",
+     "rules": "changing the rate limit needs step-up"
+    },
+    {
+     "name": "Usage",
+     "kind": "chart + table",
+     "control": "chart + GtkColumnView",
+     "data": "requests, 4xx, 5xx, mean and max latency per day for 30 days",
+     "rules": "hidden on `403`"
     },
     {
      "name": "Rotate",
@@ -3276,7 +3450,7 @@
     {
      "action": "Save",
      "call": "PATCH /api-keys/{id}",
-     "result": ""
+     "result": "422 out_of_range on rate limit; 403 reauthentication_required → step-up"
     },
     {
      "action": "Rotate",
@@ -3302,13 +3476,41 @@
    "archetype": "list",
    "phase": "Phase 2",
    "who": "webhooks.manage or app owner",
-   "purpose": "Endpoints that receive access-change events.",
-   "loads": "`GET /webhooks?application_id`",
-   "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
+   "purpose": "Endpoints that receive access-change events, and failed deliveries across all of them.",
+   "loads": "`GET /webhooks?application_id&status&scope&include=total` · Failures tab: `GET /webhook-deliveries?status=failed&since&application_id&subscription_id&event_type&include=total`",
+   "states": "Loading: skeleton after 300 ms; Empty failures: \"No failed deliveries in this range.\"; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
    "container": "Nested `AdwNavigationSplitView` list pane",
    "elements": [
+    {
+     "name": "Tabs",
+     "kind": "segmented",
+     "control": "AdwToggleGroup",
+     "data": "Subscriptions · Failed deliveries",
+     "rules": ""
+    },
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"8 webhooks\" / \"37 failed deliveries in 7 days\""
+    },
+    {
+     "name": "Status filter",
+     "kind": "chips",
+     "control": "GtkToggleButton pills",
+     "data": "status healthy \\",
+     "rules": "unhealthy \\"
+    },
+    {
+     "name": "Scope filter",
+     "kind": "menu",
+     "control": "GtkMenuButton",
+     "data": "All · Platform (`scope=platform`) · one application (`application_id`)",
+     "rules": "Platform only for webhooks.manage; Platform and an application can't be combined (the API answers `400`)"
+    },
     {
      "name": "Rows",
      "kind": "list",
@@ -3317,11 +3519,18 @@
      "rules": "unhealthy\\"
     },
     {
+     "name": "Failed deliveries",
+     "kind": "table",
+     "control": "GtkColumnView .data-table",
+     "data": "WebhookDeliveryListItem: event_type, response_status, error, attempt, created_at, `subscription_id` → url, `scope`",
+     "rules": "range 24 h · 7 d · 30 d (the log keeps 30 days); filters application and event type; row → WHK-04"
+    },
+    {
      "name": "Add webhook",
      "kind": "primary-button",
      "control": "GtkButton .suggested-action .pill",
      "data": "→ WHK-02",
-     "rules": ""
+     "rules": "hidden for a retired application (409 application_retired)"
     }
    ],
    "actions": [],
@@ -3414,7 +3623,7 @@
    "phase": "Phase 2",
    "who": "webhooks.manage or app owner",
    "purpose": "Delivery history, testing and secret rotation.",
-   "loads": "`GET /webhooks/{id}` · `GET /webhooks/{id}/deliveries?status&since&event_id`",
+   "loads": "`GET /webhooks/{id}` · `GET /webhooks/{id}/deliveries?status&since&event_id&include=total`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
    "notes": "",
    "entry_points": "",
@@ -3439,7 +3648,7 @@
      "kind": "table",
      "control": "GtkColumnView .data-table",
      "data": "WebhookDelivery: status, response_status, event_type, event_id, attempt, duration_ms, created_at, next_retry_at, error",
-     "rules": "failed → Redeliver"
+     "rules": "failed → Redeliver; row → WHK-04"
     }
    ],
    "actions": [
@@ -3478,8 +3687,8 @@
    "phase": "Phase 2",
    "who": "webhooks.manage or app owner",
    "purpose": "One delivery attempt in detail.",
-   "loads": "",
-   "states": "",
+   "loads": "`GET /webhooks/{id}/deliveries/{deliveryId}` (so the route works as a deep link, from WHK-01 Failed deliveries, OPS-05, or a shared URL)",
+   "states": "Loading: skeleton after 300 ms; 404 delivery_not_found → \"This delivery is older than 30 days, or isn't on this webhook.\" with a link to WHK-03",
    "notes": "",
    "entry_points": "",
    "container": "`GtkPopover` or `AdwOverlaySplitView` sidebar",
@@ -3495,8 +3704,8 @@
      "name": "Redeliver",
      "kind": "button",
      "control": "GtkButton",
-     "data": "",
-     "rules": ""
+     "data": "`POST /webhooks/{id}/deliveries/{deliveryId}/redeliver`",
+     "rules": "failed only"
     }
    ],
    "actions": [],
@@ -3514,9 +3723,9 @@
    "phase": "Phase 2",
    "who": "Self; billing.manage can view any User's (read-only)",
    "purpose": "Free or Standard: what covers you, your own subscription, upgrade and manage billing.",
-   "loads": "`GET /users/me/subscription`",
+   "loads": "`GET /users/me/subscription` · `GET /billing/prices`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES; After return from checkout: poll GET /users/me/subscription every 2 s (max 30 s) until plan = standard, showing \"Finishing up…\"; Downgraded: \"Your Standard access ended on {date}. Your data is kept.\"",
-   "notes": "Business/Enterprise aren't offered (422 plan_requires_sales); show \"Contact sales\" link only. Annual plans and a Standard trial are undecided in the API (DECISIONS #31) — no UI for them.",
+   "notes": "Business/Enterprise aren't offered (422 plan_requires_sales); show \"Contact sales\" link only. Standard is billed monthly or yearly (owner decision, 2026-11-04), USD only, with no trial. A first checkout that's never completed becomes `incomplete_expired` about 24 hours later: show \"Your checkout expired. You haven't been charged.\" with Upgrade to Standard.",
    "entry_points": "",
    "container": "`AdwPreferencesPage`",
    "elements": [
@@ -3545,15 +3754,22 @@
      "name": "Your subscription",
      "kind": "key-value",
      "control": "AdwActionRow subtitle",
-     "data": "Subscription.status, current_period_end, cancel_at_period_end, unit_amount, currency",
-     "rules": "status badge via status-semantics; past_due → warning banner (Stripe retries ~3 weeks)"
+     "data": "Subscription.status, interval, current_period_end, cancel_at_period_end, unit_amount, currency",
+     "rules": "status badge via status-semantics; price as subscribed: \"$6.99 per user a month\" / \"$76.99 per user a year\" (unit_amount is cents per user per interval); past_due → warning banner (the payment processor retries ~3 weeks)"
+    },
+    {
+     "name": "Billing interval",
+     "kind": "segmented",
+     "control": "AdwToggleGroup",
+     "data": "GET /billing/prices (PlanPrice per interval)",
+     "rules": "Monthly / Yearly, default Monthly, shown with Upgrade to Standard; \"$6.99 per month\" / \"$76.99 per year\" from unit_amount; under Yearly: \"Yearly saves {amount} a year compared with monthly\" (12 × monthly − yearly)"
     },
     {
      "name": "Upgrade to Standard",
      "kind": "primary-button",
      "control": "GtkButton .suggested-action .pill",
-     "data": "→ BIL-03 checkout",
-     "rules": "when no covering subscription, or own subscription is incomplete/incomplete_expired/canceled/unpaid; price \"$6 per month\" from unit_amount when known, else from pricing config; store flags on iOS/Android"
+     "data": "→ BIL-03 checkout with the chosen interval",
+     "rules": "when no covering subscription, or own subscription is incomplete/incomplete_expired/canceled/unpaid; store flags on iOS/Android"
     },
     {
      "name": "Manage billing",
@@ -3585,9 +3801,9 @@
    "phase": "Phase 2",
    "who": "org_admin (manage); billing.manage (read + portal)",
    "purpose": "An organization's Standard subscription and which members it covers.",
-   "loads": "`GET /organizations/{id}/subscription` · `GET /organizations/{id}/members (for the member picker)`",
+   "loads": "`GET /organizations/{id}/subscription` · `GET /organizations/{id}/members (for the member picker)` · `GET /billing/prices`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
-   "notes": "Members gained or lost take effect at once; say so before saving.",
+   "notes": "Members gained or lost take effect at once; say so before saving. On a yearly subscription, members added mid-year are prorated and invoiced at once (\"Members you add during the year are prorated and invoiced right away.\"); monthly subscriptions aren't prorated.",
    "entry_points": "",
    "container": "`AdwViewStack` page",
    "elements": [
@@ -3595,8 +3811,8 @@
      "name": "Plan card",
      "kind": "card",
      "control": ".card box",
-     "data": "OrganizationSubscription.plan + Subscription.status, current_period_end, cancel_at_period_end",
-     "rules": ""
+     "data": "OrganizationSubscription.plan + Subscription.status, interval, current_period_end, cancel_at_period_end, unit_amount",
+     "rules": "\"$6.99 per user a month\" / \"$76.99 per user a year\""
     },
     {
      "name": "Billed users",
@@ -3620,10 +3836,17 @@
      "rules": "visible for allowlist/denylist"
     },
     {
+     "name": "Billing interval",
+     "kind": "segmented",
+     "control": "AdwToggleGroup",
+     "data": "GET /billing/prices",
+     "rules": "Monthly / Yearly before subscribing, default Monthly, with \"Yearly saves {amount} a year compared with monthly\" (per user)"
+    },
+    {
      "name": "Subscribe the organization",
      "kind": "primary-button",
      "control": "GtkButton .suggested-action .pill",
-     "data": "→ BIL-03 org checkout (member_scope optional)",
+     "data": "→ BIL-03 org checkout (member_scope, interval optional)",
      "rules": "org_admin; when no subscription or not in force"
     },
     {
@@ -3654,18 +3877,18 @@
    "archetype": "handoff",
    "phase": "Phase 2",
    "who": "Self (individual); org_admin (org checkout); org_admin or billing.manage (org portal)",
-   "purpose": "Hand off to Stripe in the browser and confirm the result on return.",
+   "purpose": "Hand off to the payment page or billing portal in the browser and confirm the result on return.",
    "loads": "",
    "states": "",
-   "notes": "success_url / cancel_url / return_url must be https: use https://dashboard.substratalapps.com/billing/return… (Universal/App Links open the native app).",
+   "notes": "`interval` defaults to `month`; send the one chosen in BIL-01/02. Copy never names the payment processor: \"payment page\", \"billing portal\". success_url / cancel_url / return_url must be https: use https://hub.substratalapps.com/billing/return… (Universal/App Links open the native app).",
    "entry_points": "",
    "container": "`GtkUriLauncher` (OpenURI portal)",
    "elements": [],
    "actions": [
     {
      "action": "Upgrade (individual)",
-     "call": "POST /users/me/billing/checkout-sessions {plan:standard, success_url, cancel_url} (Idempotency-Key)",
-     "result": "201 {url, expires_at} → open url externally. 409 subscription_exists → open portal instead. 409 test_mode_billing_unavailable / 503 billing_unavailable → explain."
+     "call": "POST /users/me/billing/checkout-sessions {plan:standard, interval?:month\\",
+     "result": "year, success_url, cancel_url} (Idempotency-Key)`"
     },
     {
      "action": "Manage billing (individual)",
@@ -3674,8 +3897,8 @@
     },
     {
      "action": "Subscribe organization",
-     "call": "POST /organizations/{id}/billing/checkout-sessions {plan:standard, success_url, cancel_url, member_scope?, member_overrides?} (Idempotency-Key)",
-     "result": "as individual"
+     "call": "POST /organizations/{id}/billing/checkout-sessions {plan:standard, interval?:month\\",
+     "result": "year, success_url, cancel_url, member_scope?, member_overrides?} (Idempotency-Key)`"
     },
     {
      "action": "Manage organization billing",
@@ -3761,9 +3984,9 @@
    "phase": "MVP",
    "who": "audit.view",
    "purpose": "Who changed what, when.",
-   "loads": "`GET /audit-events?since&until&actor_type&actor_id&action&target_type&target_id&target_user_id&application_id&organization_id&tenant_id`",
+   "loads": "`GET /audit-events?since&until&actor_type&actor_id&action&target_type&target_id&target_user_id&application_id&organization_id&tenant_id&request_id&include=total`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry; codes per COPY-AND-STATES",
-   "notes": "Hot window is one year for every Tenant; read the `Audit-Hot-Window-Start` response header and show it in an info caption. **Export…** (flag `audit_export`): `POST /audit-exports {…the current filters, format: ndjson|csv}` (Idempotency-Key) → 202; poll `GET /audit-exports/{id}` every 3 s while `pending`/`running`, then offer `download_url` (signed for 15 minutes: re-fetch the export for a fresh link; kept 7 days). 429 → 20 exports a day. New actions to group in the filter: subscription.*, push_credential.*, device.deleted, audit.exported, user.sessions_revoked, user.expired.",
+   "notes": "Hot window is one year for every Tenant; read the `Audit-Hot-Window-Start` response header and show it in an info caption. **Export…** (flag `audit_export`): `POST /audit-exports {…the current filters, including request_id, format: ndjson|csv}` (Idempotency-Key) → 202; poll `GET /audit-exports/{id}` every 3 s while `pending`/`running`, then offer `download_url` (signed for 15 minutes: re-fetch the export for a fresh link; kept 7 days). 429 → 20 exports a day. New actions to group in the filter: subscription.*, push_credential.*, device.deleted, audit.exported, user.sessions_revoked, user.expired.",
    "entry_points": "",
    "container": "`GtkColumnView` (.data-table) in a card",
    "elements": [
@@ -3771,8 +3994,15 @@
      "name": "Filters",
      "kind": "search + menus",
      "control": "GtkSearchEntry",
-     "data": "time range (presets 1h/24h/7d/custom), actor type, action (grouped by prefix, wildcard), resource",
-     "rules": "filters encoded in URL/state for sharing"
+     "data": "time range (presets 1h/24h/7d/custom), actor type, action (grouped by prefix, wildcard), resource, request ID",
+     "rules": "filters encoded in URL/state for sharing; request ID: exact match, up to 128 characters (422 too_long), `?request_id=` deep link prefills it"
+    },
+    {
+     "name": "Count",
+     "kind": "caption",
+     "control": "GtkLabel .dim-label",
+     "data": "`page.total` / `page.total_capped`",
+     "rules": "\"1,204 events\"; capped → \"10,000+ events\""
     },
     {
      "name": "Rows",
@@ -3786,7 +4016,7 @@
      "kind": "side panel",
      "control": "AdwOverlaySplitView",
      "data": "→ AUD-02",
-     "rules": "desktop: trailing pane; compact: push"
+     "rules": "desktop: trailing pane; compact: push. AUD-02's request_id has \"Show all changes from this request\" (filters AUD-01) and, web only, \"Open in Logs\" → OPS-03 `?request_id=`"
     }
    ],
    "actions": [],
@@ -3952,7 +4182,7 @@
      "kind": "buttons",
      "control": "GtkButton",
      "data": "by category",
-     "rules": "security.new_sign_in → \"Review sessions\" (ACC-04) · security.password_changed / email_changed / mfa_disabled / session_reuse_detected → \"Secure my account\" (ACC-04) · account.organization_invitation → Accept / Decline (ORG-09) · account.access_granted → Open app (APP-03)"
+     "rules": "security.new_sign_in → \"Review sessions\" (ACC-04) · security.password_changed / email_changed / mfa_disabled / mfa_method_removed / session_reuse_detected → \"Secure my account\" (ACC-04) · account.organization_invitation → Accept / Decline (ORG-09) · account.access_granted → Open app (APP-03)"
     },
     {
      "name": "Delivery",
@@ -4029,7 +4259,7 @@
      "kind": "row-button",
      "control": "suffix GtkButton .flat",
      "data": "POST /users/me/devices/{deviceId}/test",
-     "rules": "Hub devices only; shows provider result inline (sent / failed + error) within 10 s"
+     "rules": "Hub devices only (`application_id` app_hub): the API also lets the person test their other apps' devices, but those prove another app's credential and belong to that app (APL-07 Notes); shows provider result inline (sent / failed + error) within 10 s"
     },
     {
      "name": "Remove",
@@ -4296,7 +4526,7 @@
      "name": "Results",
      "kind": "grouped list",
      "control": "GtkListBox headers",
-     "data": "Navigation, Apps (launch), Users (GET /users?q), Orgs, Inbox (recent notifications), Actions (Invite user, Create key, Upgrade to Standard, Mark all read…)",
+     "data": "Navigation, Apps (launch), Users (GET /users?q), Applications (GET /applications?q), API keys (GET /api-keys?q), Orgs, Inbox (recent notifications), Actions (Invite user, Create key, Upgrade to Standard, Mark all read…)",
      "rules": "permission-filtered; recent items first; ID prefixes resolve directly"
     }
    ],
@@ -4332,8 +4562,8 @@
      "name": "Developer",
      "kind": "list",
      "control": "GtkListBox .boxed-list",
-     "data": "Applications, API Keys, Webhooks, Tenant — with counts and health (unhealthy webhooks, failed push credentials)",
-     "rules": "section hidden when no rights"
+     "data": "Applications, API Keys, Webhooks, Tenant — with counts and health",
+     "rules": "section hidden when no rights; health badges from `GET /webhooks?status=unhealthy&include=total` and `GET /push-credentials?status=failed&include=total` (owners: their own apps; applications.manage: all)"
     }
    ],
    "actions": [],
@@ -4400,6 +4630,34 @@
      "rules": "once per day; shows the sunset date; \"Update\" opens the store / updater (Web: reload); dismissible until 14 days before `Sunset`"
     },
     {
+     "name": "Announcement",
+     "kind": "banner",
+     "control": "AdwBanner",
+     "data": "`GET /platform/settings` → `announcement` (no sign-in needed; refreshed on launch and foreground)",
+     "rules": "dismissible per announcement text; never blocks"
+    },
+    {
+     "name": "Read-only maintenance",
+     "kind": "banner",
+     "control": "AdwBanner",
+     "data": "503 service_unavailable with `details.reason: read_only` (or `read_only: true` in settings for operations.view)",
+     "rules": "\"Substratal is in read-only maintenance. You can sign in and use your apps; changes are paused.\" Disable write actions; don't auto-retry writes"
+    },
+    {
+     "name": "Confirm it's you",
+     "kind": "sheet",
+     "control": "AdwAlertDialog + AdwEntryRow",
+     "data": "403 reauthentication_required (`details.max_age_seconds`) → `POST /auth/reauthenticate {code \\",
+     "rules": "recovery_code}`"
+    },
+    {
+     "name": "Two-step required (staff)",
+     "kind": "blocking screen",
+     "control": "AdwStatusPage window",
+     "data": "403 mfa_enrollment_required",
+     "rules": "\"Your staff role needs two-step verification.\" → ACC-05 setup; only the account, password and sign-out stay available until then"
+    },
+    {
      "name": "Update required",
      "kind": "blocking screen",
      "control": "AdwStatusPage window",
@@ -4434,6 +4692,100 @@
    ]
   },
   {
+   "id": "APL-08",
+   "title": "Signing keys",
+   "section_heading": "D10 · Developer Credentials",
+   "domain": "D9 Applications",
+   "route": "/dev/apps/:appId/signing-keys",
+   "archetype": "tab",
+   "phase": "Phase 2",
+   "who": "first-party Applications only (`first_party: true`; the tab is hidden otherwise). Owner or applications.manage (read); applications.manage with a User token (add, revoke)",
+   "purpose": "Register, rotate and revoke the Ed25519 keys a first-party app's backend (BFF) signs each person's forwarded IP and user agent with, so rate limits, sessions and the security log see the person rather than the backend (API NFR → First-party BFF forwarding).",
+   "loads": "`GET /applications/{id}/bff-keys` · on `app_hub`, the web Hub's `GET /bff/signing-key`",
+   "states": "Loading: skeleton after 300 ms; Error: inline with Retry; Empty: \"No signing keys yet. Until you add one, the API sees your backend's IP for every request made through it.\" with Add key…; Offline: cached list, Add and Revoke disabled with the reason; Retired: read-only; codes per COPY-AND-STATES",
+   "notes": "Web only (the Hub is web only for now). Only public keys are stored, so nothing on this screen is secret; the private key never enters the Hub.",
+   "entry_points": "",
+   "container": "",
+   "elements": [
+    {
+     "name": "Intro",
+     "kind": "caption",
+     "control": "",
+     "data": "—",
+     "rules": "\"Your backend signs each person's IP and user agent with one of these keys, so rate limits, sessions and the security log see the person, not your server.\" + How it works ↗ (API docs)"
+    },
+    {
+     "name": "Signing keys",
+     "kind": "list",
+     "control": "",
+     "data": "BFFKey: id (bfk_…), name, public_key, created_at, last_used_at, revoked_at",
+     "rules": "**Active ({n} of 2)** and **Revoked** (collapsed) groups; each row: name, key ID chip with Copy (what the backend is configured with), Added, **Last used** (relative, or \"Never used\"), public key shortened in mono with Show; ⋯ menu (also right-click / long-press): Copy key ID, Copy public key, Revoke…"
+    },
+    {
+     "name": "Used by this Hub",
+     "kind": "badge",
+     "control": "",
+     "data": "`GET /bff/signing-key` with the person's Bearer token (the web Hub's backend: `{key_id}` or null; 401 without a valid sign-in)",
+     "rules": "on `app_hub` only: \"Used by this Hub\" on the key the Hub's own backend signs with; if its key_id isn't an active key here, a critical banner \"This Hub's backend signs with {key_id}, which isn't active. Forwards aren't trusted, so the API sees the backend's IP for everyone.\""
+    },
+    {
+     "name": "Rotation note",
+     "kind": "banner",
+     "control": "",
+     "data": "two active keys + created_at, last_used_at",
+     "rules": "the newer key (by created_at) is always the one rotated in: \"Waiting for {new} to be used. Deploy your backend with its key ID.\" until it has been used; \"{new} is in use, but so is {old} still. Revoke {old} once your backend has stopped using it.\" while the older one was used more recently (a rolling deploy; last_used_at moves at most every 5 minutes); then \"Rotating? Revoke {old} once {new} is in use.\" Never names the newer key to revoke"
+    },
+    {
+     "name": "Add key…",
+     "kind": "primary-button → form dialog",
+     "control": "",
+     "data": "POST body: name (1–64, prefilled `prod-{YYYY-MM}`), public_key (paste, or drop / pick a `.pem`)",
+     "rules": "applications.manage only (owner sees it disabled with the reason); disabled at 2 active keys (\"Revoke one before adding another\"); hidden when retired. Checks before sending: a PRIVATE KEY block → \"That's a private key. Paste only the public half.\"; not 32 bytes of base64/base64url or a PUBLIC KEY block → \"That isn't an Ed25519 public key.\" \"How do I make a key pair?\" disclosure: `openssl genpkey -algorithm ed25519 -out bff-key.pem` · `openssl pkey -in bff-key.pem -pubout`, each with Copy; keep the private key in the backend's secret store"
+    },
+    {
+     "name": "Added",
+     "kind": "result panel",
+     "control": "",
+     "data": "BFFKey.id",
+     "rules": "the new key ID large with Copy: \"Set your backend's key ID to {id} and deploy it. Once it shows Last used, revoke the old key.\""
+    },
+    {
+     "name": "Revoke…",
+     "kind": "confirm (alertdialog)",
+     "control": "",
+     "data": "DELETE …/bff-keys/{keyId}",
+     "rules": "\"Revoke {name}?\" \"Forwards signed with {name} stop being trusted within a minute.\" When it's the only active key, used in the last 10 minutes, or the key this Hub signs with: warning \"Your backend may still be using this key. Until it signs with another one, the API sees your server's IP for everyone: rate limits are shared and sessions show the server's address.\" and type the key's name to confirm (**Revoke anyway**)"
+    },
+    {
+     "name": "Key history",
+     "kind": "link",
+     "control": "",
+     "data": "→ AUD-01 `?application_id={id}&action=application.bff_key_added,application.bff_key_revoked`",
+     "rules": "audit.view"
+    }
+   ],
+   "actions": [
+    {
+     "action": "List",
+     "call": "GET /applications/{id}/bff-keys",
+     "result": "revoked keys too, newest first; at most 2 active, not paginated"
+    },
+    {
+     "action": "Add",
+     "call": "POST /applications/{id}/bff-keys` (Idempotency-Key; step-up always)",
+     "result": "201 → result panel; 409 bff_key_exists → public key field; 409 bff_key_limit_reached, application_not_first_party, application_retired → banner; 422 → field errors"
+    },
+    {
+     "action": "Revoke",
+     "call": "DELETE /applications/{id}/bff-keys/{keyId}` (step-up always)",
+     "result": "204 → row moves to Revoked, toast \"Revoked. This can't be undone.\" with the audit link; revoking a revoked key is also 204"
+    }
+   ],
+   "platforms": [
+    "all"
+   ]
+  },
+  {
    "id": "OPS-01",
    "title": "Overview",
    "section_heading": "C · Console",
@@ -4441,20 +4793,41 @@
    "route": "/ops",
    "archetype": "detail",
    "phase": "Console M3 (web only)",
-   "who": "operations.view (superadmin until G10)",
+   "who": "operations.view (superadmin, operator)",
    "purpose": "Is production healthy right now, and is anything costing or failing?",
-   "loads": "`GET /health` (API) · `GET /ops/metrics?panel=overview&range=1h` · `GET /ops/alarms` · `GET /ops/cost` · `GET /audit-events?limit=10`",
+   "loads": "`GET /health` (API) · `GET /stats` (counts) · `GET /ops-api/metrics?panel=overview&range={1h|24h|7d|30d}` · `GET /ops-api/metrics?panel=security&range=…` · `GET /ops-api/alarms` · `GET /ops-api/cost` · `GET /audit-events?limit=10`",
    "states": "Loading: skeleton after 300 ms; Error: per tile, so one failing source doesn't blank the page; Gateway `403` → \"Operations needs the operations.view permission.\"",
    "notes": "",
    "entry_points": "",
    "container": "",
    "elements": [
     {
+     "name": "Range",
+     "kind": "segmented control",
+     "control": "",
+     "data": "1h · 24h · 7d · 30d (default 1h)",
+     "rules": "in the URL (`?range=`); the traffic tiles and security counts follow it, and their links carry it to OPS-02 and SEC-01"
+    },
+    {
+     "name": "Status chips",
+     "kind": "chip strip",
+     "control": "",
+     "data": "API health, alarms firing, webhook DLQ depth, month-to-date cost against the warn budget",
+     "rules": "one line at the top summarizing the cards below; alarms chip → OPS-04, cost chip → OPS-07"
+    },
+    {
      "name": "Health",
      "kind": "StatusBadge",
      "control": "",
      "data": "`GET /health`",
      "rules": "Down → banner linking OPS-04"
+    },
+    {
+     "name": "Counts",
+     "kind": "metric tiles",
+     "control": "",
+     "data": "`GET /stats`: users by status, applications by review status and tier, entitlements, covering subscriptions, organizations, webhooks and push credentials by status, open tier-change requests",
+     "rules": "each tile → its list filtered; \"Updated {generated_at}\" (at most a minute old)"
     },
     {
      "name": "Alarms",
@@ -4479,10 +4852,10 @@
     },
     {
      "name": "Recent security events",
-     "kind": "list",
+     "kind": "counts",
      "control": "",
-     "data": "→ SEC-01",
-     "rules": "5 newest"
+     "data": "`GET /ops-api/metrics?panel=security`: failed sign-ins, refresh-token reuse, blocked destructive calls over the range",
+     "rules": "→ SEC-01 at the same range, where the events list on demand. Counts, not a list: listing events is a billed Logs Insights scan, too costly to run on every load"
     },
     {
      "name": "Recent admin activity",
@@ -4507,7 +4880,7 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "Trends and SLO tracking.",
-   "loads": "`GET /ops/metrics?panel=traffic&range={1h|24h|7d|30d}`",
+   "loads": "`GET /ops-api/metrics?panel=traffic&range={1h|24h|7d|30d}`",
    "states": "Loading: skeleton after 300 ms; Error: inline with Retry",
    "notes": "",
    "entry_points": "",
@@ -4524,15 +4897,29 @@
      "name": "Charts",
      "kind": "time series",
      "control": "",
-     "data": "requests, 4xx, 5xx, p95 latency, throttles",
-     "rules": "accessible table view of each chart (ACCESSIBILITY)"
+     "data": "requests, 4xx, 5xx, p50 / p95 / p99 latency, throttles",
+     "rules": "accessible table view of each chart (ACCESSIBILITY); `?metric=` from an OPS-01 tile highlights its chart"
+    },
+    {
+     "name": "Latency tiles",
+     "kind": "metric tiles",
+     "control": "",
+     "data": "p50, p95 and p99 latency over the range",
+     "rules": "p50 and p99 frame the p95 the SLOs use"
     },
     {
      "name": "SLOs",
      "kind": "progress + burn rate",
      "control": "",
-     "data": "99.9 % non-5xx; p95 < 150 ms on effective-permissions, app-tokens and oauth/token; p95 < 400 ms elsewhere",
-     "rules": "per-operation SLOs hidden until [G6 #43](https://github.com/CompositeCode/substratalapps.com/issues/43) gives per-operation data"
+     "data": "99.9 % non-5xx: error budget used and burn rate over the range",
+     "rules": "latency targets are checked per operation, below"
+    },
+    {
+     "name": "Per-operation SLOs",
+     "kind": "table (on demand)",
+     "control": "",
+     "data": "`POST /ops-api/logs/query {template: per_operation, range}`: each operation's requests, 5xx and p95 against its target (p95 < 150 ms on effective-permissions, app-tokens and oauth/token; < 400 ms elsewhere), from the API's one-line-per-request `request` log",
+     "rules": "runs only when asked (\"Load per-operation SLOs\"), because each run is a billed Logs Insights scan; a new range starts idle; operations at or over target are tagged \"Misses target\""
     }
    ],
    "actions": [],
@@ -4550,7 +4937,7 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "Find what happened to one request, user or key.",
-   "loads": "`POST /ops/logs/query {template, params, range}` → `GET /ops/logs/query/{id}` (poll every 2 s until complete)",
+   "loads": "`POST /ops-api/logs/query {template, params, range}` → `GET /ops-api/logs/query/{id}` (poll every 2 s until complete)",
    "states": "Loading: progress while the query runs; Empty: \"No log lines match.\"; Error: inline with Retry",
    "notes": "",
    "entry_points": "",
@@ -4575,7 +4962,7 @@
      "kind": "table",
      "control": "",
      "data": "timestamp, log group, level, message fields",
-     "rules": "request ID links to AUD-01 filtered and back"
+     "rules": "request ID links to AUD-01 `?request_id=` (the API's audit filter) and back"
     }
    ],
    "actions": [],
@@ -4593,12 +4980,19 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "Spot attacks and lockouts.",
-   "loads": "`POST /ops/logs/query {template: security_events, range}` · `GET /ops/metrics?panel=security`",
+   "loads": "`POST /ops-api/logs/query {template: security_summary, range}` for the chosen grouping (the `security_events` lines load only when asked) · `GET /ops-api/metrics?panel=security&range=…`",
    "states": "",
-   "notes": "Calls through the web Hub's backend show the backend's IP until [G5 #42](https://github.com/CompositeCode/substratalapps.com/issues/42) adds a trusted client-IP header; say so in a caption.",
+   "notes": "Token refreshes go through the web Hub's backend. The API records the person's real IP and user agent for them only when the backend signs `X-Substratal-Client-IP` / `-UA` (CLIENT-ARCHITECTURE §3.1). Until the web backend does, refresh rows show the backend's IP: say so in a caption.",
    "entry_points": "",
    "container": "",
    "elements": [
+    {
+     "name": "Range",
+     "kind": "segmented control",
+     "control": "",
+     "data": "1h · 24h · 7d · 30d (default 24h)",
+     "rules": "in the URL, as on OPS-01"
+    },
     {
      "name": "Group by",
      "kind": "segmented control",
@@ -4607,11 +5001,25 @@
      "rules": ""
     },
     {
+     "name": "Event type",
+     "kind": "select",
+     "control": "",
+     "data": "all events, or one of login, mfa_challenge, lockout, refresh_token_reused, sessions_revoked, denied; or `api_key_in_browser`",
+     "rules": "in the URL (`?event=`). `api_key_in_browser` comes from the request log, which has no user, IP or key, so it runs that search in place of the summary"
+    },
+    {
      "name": "Rows",
      "kind": "table",
      "control": "",
-     "data": "failed logins, lockouts, MFA challenges, refresh-token reuse, 403 denials, `destructive_operation_restricted`, `api_key_in_browser`",
-     "rules": "user → USR-03; key → KEY-04"
+     "data": "summary for the grouping: failed logins, lockouts, MFA challenges, refresh-token reuse, 403 denials, `destructive_operation_restricted`, `api_key_in_browser`",
+     "rules": "user → USR-03; key → KEY-04; each user, IP and key also links to OPS-03 with that search (by user, by IP, by key) and the range prefilled"
+    },
+    {
+     "name": "Events",
+     "kind": "table (on demand)",
+     "control": "",
+     "data": "`security_events` lines for the range and event type",
+     "rules": "loads only when asked (`?view=events`): each search is a billed Logs Insights scan"
     },
     {
      "name": "Actions",
@@ -4636,7 +5044,7 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "What's firing, what fired, and who gets told.",
-   "loads": "`GET /ops/alarms`",
+   "loads": "`GET /ops-api/alarms`",
    "states": "",
    "notes": "",
    "entry_points": "",
@@ -4679,7 +5087,7 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "Are the scheduled jobs and deliveries keeping up?",
-   "loads": "`GET /ops/jobs`",
+   "loads": "`GET /ops-api/jobs` · `GET /webhook-deliveries?status=failed&since={range}&include=total` · `GET /webhooks?status=unhealthy&include=total` · `GET /push-credentials?status=failed&include=total`",
    "states": "",
    "notes": "",
    "entry_points": "",
@@ -4689,15 +5097,36 @@
      "name": "Jobs",
      "kind": "table",
      "control": "",
-     "data": "each scheduled job: schedule, last run, outcome, duration",
-     "rules": "outcome is inferred from logs until [G9 #46](https://github.com/CompositeCode/substratalapps.com/issues/46) records runs"
+     "data": "each scheduled job: schedule, last run, outcome, duration, counts, error",
+     "rules": "from the API's `job_run` records (one structured line per run); a failed run also fires an alarm (OPS-04)"
     },
     {
      "name": "Delivery",
      "kind": "metric tiles",
      "control": "",
      "data": "webhook and push queue depth, DLQ depth, failure rate",
-     "rules": "failures across subscriptions need [G8 #45](https://github.com/CompositeCode/substratalapps.com/issues/45); until then link WHK-03 per webhook"
+     "rules": "from the gateway"
+    },
+    {
+     "name": "Failed deliveries",
+     "kind": "table",
+     "control": "",
+     "data": "`GET /webhook-deliveries?status=failed` across every subscription",
+     "rules": "row → WHK-04; \"All\" → WHK-01 Failed deliveries"
+    },
+    {
+     "name": "Unhealthy webhooks",
+     "kind": "list",
+     "control": "",
+     "data": "`GET /webhooks?status=unhealthy`",
+     "rules": "→ WHK-03"
+    },
+    {
+     "name": "Failing push credentials",
+     "kind": "list",
+     "control": "",
+     "data": "`GET /push-credentials?status=failed`: application, provider, failure_reason, failed_at",
+     "rules": "→ APL-07"
     }
    ],
    "actions": [],
@@ -4715,7 +5144,7 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "What's deployed.",
-   "loads": "`GET /ops/releases`",
+   "loads": "`GET /ops-api/releases`",
    "states": "",
    "notes": "",
    "entry_points": "",
@@ -4758,7 +5187,7 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "Spend against the budgets.",
-   "loads": "`GET /ops/cost` (cached 6 h by the gateway)",
+   "loads": "`GET /ops-api/cost` (cached 6 h by the gateway)",
    "states": "",
    "notes": "Show \"Updated {time}\" because the data is up to 6 hours old.",
    "entry_points": "",
@@ -4801,7 +5230,7 @@
    "phase": "Console M3 (web only)",
    "who": "operations.view",
    "purpose": "What production is actually running with.",
-   "loads": "`GET /ops/config`",
+   "loads": "`GET /ops-api/config`",
    "states": "",
    "notes": "Read-only. Terraform-owned values say \"Change this in the API repo\" and link to the variable.",
    "entry_points": "",
@@ -4829,36 +5258,77 @@
   },
   {
    "id": "CFG-02",
-   "title": "Feature flags",
+   "title": "Feature flags & platform settings",
    "section_heading": "C · Console",
    "domain": "C Console",
    "route": "/ops/config/flags",
    "archetype": "settings",
    "phase": "Console M4 (web only)",
-   "who": "operations.view (read), operations.manage (write, after G10)",
-   "purpose": "See, and later change, the client feature flags (CLIENT-ARCHITECTURE §10).",
-   "loads": "until [G11 #48](https://github.com/CompositeCode/substratalapps.com/issues/48): the web build's `/config/flags.json`; after: the API's settings endpoint",
-   "states": "",
+   "who": "operations.view (read), operations.manage (write)",
+   "purpose": "Close signup, freeze writes, post an announcement, and change the client feature flags (CLIENT-ARCHITECTURE §10) without a deploy.",
+   "loads": "`GET /platform/settings` (live; a test-mode sign-in reads and writes test mode's settings)",
+   "states": "Loading: skeleton after 300 ms; Error: inline with Retry; read-only for operations.view without operations.manage",
    "notes": "",
    "entry_points": "",
    "container": "",
    "elements": [
     {
-     "name": "Flags",
-     "kind": "toggle list",
+     "name": "Mode",
+     "kind": "caption",
      "control": "",
-     "data": "every flag in CLIENT-ARCHITECTURE §10",
-     "rules": "read-only until G11; then editable and audited"
+     "data": "live \\",
+     "rules": "test (from the session)"
     },
     {
-     "name": "Platform settings",
-     "kind": "settings rows",
+     "name": "Sign-up open",
+     "kind": "toggle",
      "control": "",
-     "data": "signup open, read-only maintenance mode, per-key rate-limit overrides ([G12 #49](https://github.com/CompositeCode/substratalapps.com/issues/49))",
-     "rules": "hidden until the API has them"
+     "data": "signup_open",
+     "rules": "off → `POST /auth/signup` returns `403 signup_closed`; invitations still work"
+    },
+    {
+     "name": "Read-only maintenance",
+     "kind": "toggle (destructive)",
+     "control": "",
+     "data": "read_only",
+     "rules": "confirm: \"Every change except sign-in stops for everyone but superadmins, for up to the time you leave it on.\" Writes return `503` with `details.reason: read_only`"
+    },
+    {
+     "name": "Announcement",
+     "kind": "text-area + level",
+     "control": "",
+     "data": "announcement (null clears)",
+     "rules": "shown in every client's GLB-03 announcement banner"
+    },
+    {
+     "name": "Client flags",
+     "kind": "toggle list",
+     "control": "",
+     "data": "client_flags",
+     "rules": "every flag in CLIENT-ARCHITECTURE §10; a flag sent as `null` is removed (back to the client's default)"
+    },
+    {
+     "name": "Updated",
+     "kind": "caption",
+     "control": "",
+     "data": "updated_at",
+     "rules": ""
+    },
+    {
+     "name": "Per-key rate limits",
+     "kind": "list",
+     "control": "",
+     "data": "`GET /api-keys` (active keys, page by page), keeping keys with `rate_limit_per_minute` set: key, limit",
+     "rules": "each row → KEY-04, where the limit is changed; shown only with platform `api_keys.manage` (anyone else would see only some keys); reads at most 10 pages and says when it stopped early"
     }
    ],
-   "actions": [],
+   "actions": [
+    {
+     "action": "Save",
+     "call": "PATCH /platform/settings` (If-Match; only changed fields)",
+     "result": "step-up (GLB-03 Confirm it's you); 409 version_conflict → reload; 422 undeclared_key; audited as `platform.settings_updated` (→ AUD-01). Changes reach every API server within 30 s"
+    }
+   ],
    "platforms": [
     "web"
    ]
@@ -4871,40 +5341,47 @@
    "route": "/admin/reports",
    "archetype": "detail",
    "phase": "Console M4 (web only)",
-   "who": "users.list (platform reports); an Application owner sees only their own app",
-   "purpose": "Growth, access, usage, subscribers and delivery over time.",
-   "loads": "after [G7 #44](https://github.com/CompositeCode/substratalapps.com/issues/44): `GET /usage` · `GET /stats`. Before: only reports small enough to build by paging list endpoints.",
+   "who": "users.list, operations.view, or an Application's owner, behind flag `reports` (INFORMATION-ARCHITECTURE §2). Inside: counts need users.list or operations.view; usage across every Application needs operations.view; an owner sees only their own Applications' usage",
+   "purpose": "Usage over time; platform growth, access, subscribers and delivery as of now.",
+   "loads": "`GET /usage?granularity&group_by&since&until&application_id&api_key_id&operation` (usage series; 13 months max) · `GET /stats` (current counts) · list totals (`?include=total`) for filtered counts",
    "states": "",
    "notes": "Revenue stays in Stripe; link to the Stripe dashboard instead of mirroring it.",
    "entry_points": "",
    "container": "",
    "elements": [
     {
-     "name": "Report",
-     "kind": "select",
+     "name": "Reports",
+     "kind": "stacked sections",
      "control": "",
-     "data": "platform growth · access · usage · subscribers · delivery",
-     "rules": "subscribers needs [G20 #57](https://github.com/CompositeCode/substratalapps.com/issues/57)"
+     "data": "Usage (by Application, API key and operation) · Platform growth · Access · Subscribers · Delivery",
+     "rules": "all on one page, each shown only to who may see its data (Who); a Report select showing one at a time is also allowed. Subscribers: `GET /subscriptions?status&subscriber_type&include=total` (billing.manage)"
     },
     {
      "name": "Range",
      "kind": "date range",
      "control": "",
-     "data": "",
-     "rules": "in the URL"
+     "data": "7 · 30 · 90 days, or a custom span up to 13 months; by day, week or month",
+     "rules": "in the URL; applies to usage only"
+    },
+    {
+     "name": "As of",
+     "kind": "caption",
+     "control": "",
+     "data": "`GET /stats` generated_at",
+     "rules": "growth, access, subscribers and delivery are current counts, labelled \"As of {time}\". `/stats` keeps no history, so trends for them are future work that needs a history endpoint in the API"
     },
     {
      "name": "Chart + table",
      "kind": "chart, table",
      "control": "",
-     "data": "the report's series",
+     "data": "usage series; count tables for the rest",
      "rules": "accessible table view"
     },
     {
      "name": "Export",
      "kind": "button",
      "control": "",
-     "data": "CSV of the loaded series",
+     "data": "CSV of each table's rows",
      "rules": "client-side"
     }
    ],
@@ -4923,7 +5400,7 @@
    "phase": "Console M2 (web only)",
    "who": "webhooks.manage or api_keys.manage",
    "purpose": "Every way to connect Substratal to other tools, in one place.",
-   "loads": "`GET /webhooks?scope=platform` · `GET /api-keys`",
+   "loads": "`GET /webhooks?scope=platform&include=total` · `GET /api-keys`",
    "states": "",
    "notes": "",
    "entry_points": "",

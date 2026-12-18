@@ -1,5 +1,5 @@
 {
-  "$description": "Status meaning shared by every app (spec v1.8.0). Colors are intentionally absent: the theming effort maps each semantic role to a palette. Every badge = icon + label.",
+  "$description": "Status meaning shared by every app (openapi.yaml 1.0.0-draft.33). Colors are intentionally absent: the theming effort maps each semantic role to a palette. Every badge = icon + label.",
   "semanticRoles": [
     "success",
     "info",
@@ -51,6 +51,17 @@
         "material": "schedule",
         "adwaita": "alarm-symbolic",
         "lucide": "clock"
+      }
+    },
+    "retired": {
+      "label": "Retired",
+      "role": "neutral",
+      "icon": {
+        "sfSymbol": "archivebox.fill",
+        "fluent": "Archive",
+        "material": "archive",
+        "adwaita": "action-unavailable-symbolic",
+        "lucide": "archive"
       }
     },
     "revoked": {
@@ -169,7 +180,8 @@
       "approved": "active",
       "pending_review": "pending",
       "rejected": "revoked",
-      "suspended": "suspended"
+      "suspended": "suspended",
+      "retired": "retired"
     },
     "webhook.status": {
       "healthy": "active",
@@ -246,7 +258,8 @@
     },
     "push_credential.status": {
       "active": "active",
-      "failed": "disabled"
+      "failed": "disabled",
+      "disabled": "retired"
     }
   }
 }
